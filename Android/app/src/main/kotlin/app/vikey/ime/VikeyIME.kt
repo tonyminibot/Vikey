@@ -131,6 +131,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
     private fun heightPx() = (KeyboardView.keyboardHeight(compact) * resources.displayMetrics.density).toInt()
     private fun applyHeight() {
         keyboard.layoutParams = keyboard.layoutParams.apply { height = heightPx() }
+        emojiView?.let { if (browsingEmoji) it.layoutParams = it.layoutParams.apply { height = emojiHeightPx() } }
         keyboard.relayout(); root.requestLayout()
     }
 
@@ -636,6 +637,10 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
 
     // MARK: emoji keyboard
 
+    /** Browsing the emoji (not searching): the grid is taller than the letters, like the system emoji keyboard. */
+    private val browsingEmoji get() = emojiView.let { it != null && it.visibility == View.VISIBLE && !it.searching }
+    private fun emojiHeightPx() = heightPx() + (EmojiKeyboardView.extraHeight(resources) * resources.displayMetrics.density).toInt()
+
     private fun showEmoji() {
         clearWord()
         driver.resetContext()
@@ -652,25 +657,33 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
     private fun browseEmoji() {
         val ev = emojiView ?: return
         KeyboardView.searchTop = null
+        endEmojiSearchKeys()
         applyHeight()
         keyboard.visibility = View.INVISIBLE
         ev.visibility = View.VISIBLE
-        ev.layoutParams = ev.layoutParams.apply { height = heightPx() }
+        ev.layoutParams = ev.layoutParams.apply { height = emojiHeightPx() }
         ev.setSearching(false)
     }
 
     override fun emojiClose() {
         KeyboardView.searchTop = null
-        applyHeight()
+        endEmojiSearchKeys()
         emojiView?.visibility = View.GONE
+        applyHeight()
         keyboard.visibility = View.VISIBLE
         keyboard.layer = KeyboardView.Layer.LETTERS
         updateAutoShift(lastContext ?: "")
+        keyboard.suggestions = emptyList(); scheduleSuggestions()   // the strip as it was
     }
+
+    /** ‹ left of the search field: out of the search, or back to the letters. */
+    override fun emojiBack() { if (emojiView?.searching == true) browseEmoji() else emojiClose() }
 
     override fun emojiStartSearch() {
         val ev = emojiView ?: return
         KeyboardView.searchTop = EmojiKeyboardView.SEARCH_HEIGHT
+        // TODO(parent): iOS emojiKeyboardStartSearch sets keyboard.fieldType = .default (the search uses plain letters,
+        //  whatever the app's field is: no @ . keys) and keyboard.returnIsDone = true (Return is a green checkmark).
         applyHeight()
         keyboard.visibility = View.VISIBLE
         keyboard.layer = KeyboardView.Layer.LETTERS
@@ -680,6 +693,11 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         ev.setSearching(true)
         emojiQuery = ""
         updateEmojiQuery()
+    }
+
+    /** Back to the app's own keys: its field layout and Return key. */
+    private fun endEmojiSearchKeys() {
+        // TODO(parent): iOS endEmojiSearchKeys(): keyboard.returnIsDone = false; keyboard.fieldType = the app's field type.
     }
 
     override fun emojiInsert(text: String) {
@@ -713,12 +731,15 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         return true
     }
 
-    /** The query reads as Telex in Vietnamese mode ("nguwaj" shows "ngựa"); search uses the raw keys too. */
+    /** The query reads as Telex in Vietnamese mode ("nguwaj" shows "ngựa"); search uses the raw keys too. Nothing typed
+     *  yet: the frequently used ones, never an empty row (Tony). */
     private fun updateEmojiQuery() {
         val ev = emojiView ?: return
         val vi = driver.language == 1
         val shown = if (vi) Telex.convert(emojiQuery) else emojiQuery
-        val found = if (emojiQuery.trim().isEmpty()) emptyList() else EmojiIndex.get(this).search(emojiQuery, 80)
+        val index = EmojiIndex.get(this)
+        val found = if (emojiQuery.trim().isEmpty()) EmojiUsage.frequent(PrefsStore(Settings.prefs(this)), 24).mapNotNull { index.byChar[it] }
+            else index.search(emojiQuery, 80)
         ev.setQuery(shown, found)
     }
 }
