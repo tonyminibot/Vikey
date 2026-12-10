@@ -66,7 +66,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Tests.**
 - Live, on the emulator: `livetest.py` 39/39 (the nav bar check, 25 shared cases, 13 new Android cases; 8 cases that need desktop keys are skipped); `paritytest.py` 30/30 (also: with the tap model off, the D65 touch types u, as on iOS); `memtest.py` passes (flat over 40 openings).
-- JVM unit tests: 27/27. They cover the suggestion models against the iOS tests' expectations, Frequently Used against Apple's own lists, and the nudges' rules.
+- JVM unit tests: 29/29. They cover the suggestion models against the iOS tests' expectations, Frequently Used against Apple's own lists, and the nudges' rules.
 - Model timing on the emulator: next words 2-4 ms (19 ms the first time), completions 1.5-2.3 ms, the next letter's odds under 0.1 ms, the next Telex key under 1.2 ms.
 
 **Details:** `Android/PLAN.md`.
