@@ -41,7 +41,7 @@ data class Suggestion(val text: String, val quoted: Boolean = false, val highlig
 class KeyboardView(ctx: Context) : View(ctx) {
     enum class Layer { LETTERS, NUMBERS, SYMBOLS, NUMPAD }   // NUMPAD: number, phone and decimal fields
     enum class Shift { OFF, ON, LOCKED }
-    /** The text field's kind, like iOS's UIKeyboardType: email and web fields get @ . / .com keys, number fields a pad. */
+    /** The text field's kind, like iOS's UIKeyboardType: email and web fields get @ and . keys, number fields a pad. */
     enum class Field { DEFAULT, EMAIL, URL, NUMBER_PAD, PHONE_PAD, DECIMAL_PAD, NUMBERS_PUNCTUATION }
 
     interface Listener {
@@ -188,7 +188,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun rowKinds(): List<List<KeyKind>> {
         fun chars(s: String) = s.map { KeyKind.Char(it.toString()) as KeyKind }
-        // the system's email and URL layouts have no emoji key: room for @ . / .com and the space bar
+        // the system's email and web search layouts have no emoji key: room for @ . and the space bar
         val special = layer == Layer.LETTERS && (fieldType == Field.EMAIL || fieldType == Field.URL)
         val bottom = ArrayList<KeyKind>()
         bottom.add(if (layer == Layer.LETTERS) KeyKind.Layer(Layer.NUMBERS) else KeyKind.Layer(Layer.LETTERS))
@@ -197,7 +197,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         bottom.add(KeyKind.Language)
         when {   // like the system keyboard's email and URL layouts
             layer == Layer.LETTERS && fieldType == Field.EMAIL -> bottom.addAll(listOf(KeyKind.Space, KeyKind.Char("@"), KeyKind.Char(".")))
-            layer == Layer.LETTERS && fieldType == Field.URL -> bottom.addAll(listOf(KeyKind.Char("."), KeyKind.Char("/"), KeyKind.Char(".com")))
+            // Android's address bars (Chrome's too) are web-address fields that also take searches: iOS's web search
+            // layout, with the space bar and a . key, not its URL layout (. / .com, no space bar)
+            layer == Layer.LETTERS && fieldType == Field.URL -> bottom.addAll(listOf(KeyKind.Space, KeyKind.Char(".")))
             else -> bottom.add(KeyKind.Space)
         }
         bottom.add(KeyKind.Return)

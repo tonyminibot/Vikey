@@ -277,8 +277,8 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
     }
 
     /** The layout for the field, like the system keyboard: a number pad for number/phone/decimal fields, the 123 page for
-     *  signed numbers, dates and times, @ . / .com keys for email and web addresses (iOS UIKeyboardType, from the
-     *  field's input type). The decimal pad types ".": Android's number fields take that in every locale. */
+     *  signed numbers, dates and times, @ . for email, . for web addresses (iOS UIKeyboardType, from the field's input
+     *  type). The decimal pad types ".": Android's number fields take that in every locale. */
     private fun applyFieldLayout() {
         val cls = inputType and InputType.TYPE_MASK_CLASS; val v = inputType and InputType.TYPE_MASK_VARIATION
         fieldKind = when (cls) {
