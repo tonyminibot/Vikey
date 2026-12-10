@@ -935,7 +935,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         val v = p.getString(Settings.DEBUG_NUDGE, null) ?: return false
         if (v == p.getString("debugNudgeShown", null)) return false
         val k = Nudges.Kind.of(v.substringBefore(':')) ?: return false
-        handler.postDelayed({ if (::keyboard.isInitialized && keyboard.showNudge(k)) p.edit().putString("debugNudgeShown", v).apply() }, 2300)
+        handler.postDelayed({ if (::keyboard.isInitialized && shown && keyboard.showNudge(k)) p.edit().putString("debugNudgeShown", v).apply() }, 2300)
         return true
     }
 

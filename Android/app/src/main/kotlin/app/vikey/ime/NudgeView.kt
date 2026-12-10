@@ -99,6 +99,8 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
         // a long label on a narrow strip: the button stops 4 dp before the ✕, its label a little smaller
         val room = closeRect.left - 4 * d - (x + 6 * d)
         while (bw > room && buttonPaint.textSize > 11 * d) { buttonPaint.textSize -= 0.5f * d; bw = 10 * d + 14 * d + 5 * d + buttonPaint.measureText(action) + 12 * d }
+        val clipLabel = bw > room   // still too long at the smallest size: the button stops there and its label is cut
+        if (clipLabel) bw = maxOf(room, 10 * d + 14 * d + 5 * d)
         buttonRect.set(x + 6 * d, b.top + 5 * d, x + 6 * d + bw, b.top + 5 * d + bh)
         val full = buttonRect.right + 5 * d - b.left
         val after = 0.1 + words.size * 0.07
@@ -141,7 +143,9 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
             ic.setTint(Color.WHITE); ic.alpha = (255 * bAlpha).toInt(); ic.setBounds(sx, sy, sx + s, sy + s)
             c.save(); c.rotate(sRot.toFloat(), sx + s / 2f, sy + s / 2f); c.scale(sScale.toFloat(), sScale.toFloat(), sx + s / 2f, sy + s / 2f); ic.draw(c); c.restore()
             buttonPaint.alpha = (255 * bAlpha).toInt()
+            if (clipLabel) { c.save(); c.clipRect(buttonRect.left, buttonRect.top, buttonRect.right - 8 * d, buttonRect.bottom) }
             c.drawText(action, buttonRect.left + 29 * d, buttonRect.centerY() - (buttonPaint.descent() + buttonPaint.ascent()) / 2, buttonPaint)
+            if (clipLabel) c.restore()
             c.restore()
         }
         // the ✕

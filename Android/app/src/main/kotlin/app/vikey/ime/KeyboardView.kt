@@ -336,7 +336,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     /** A nudge on the empty strip, opening as the corner mark does. False when it can't show (words in the strip, no strip). */
     fun showNudge(k: Nudges.Kind): Boolean {
-        if (suggestions.isNotEmpty() || !barVisible || width == 0) return false
+        if (suggestions.isNotEmpty() || !barVisible || width == 0 || !isShown) return false   // isShown: not under the emoji keyboard
         nudge.show(k); invalidate(); return true
     }
     val nudgeShown get() = nudge.visible

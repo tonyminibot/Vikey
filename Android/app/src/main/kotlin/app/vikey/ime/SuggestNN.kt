@@ -28,8 +28,11 @@ class SuggestNN(data: ByteBuffer?, private val words: SuggestLM) {
         if (ok) {
             val h = { i: Int -> d!!.getInt(8 + 4 * i) }
             val v = h(0); val e = h(1); val hid = h(2); val n = h(3)
-            // the sections' offsets in Long: a damaged header must not overflow into a layout that looks right
-            var o = 8L + 16
+            // a damaged header must not overflow into a layout that looks right: each size is at most 2^20 (the shipped
+            // networks: 20004 words, 192 and 768 wide), so the offsets below stay far inside a Long
+            val lim = 1 shl 20
+            if (v > lim || e > lim || hid > lim || n > lim) ok = false
+            var o = if (ok) 8L + 16 else -1L
             val nnOf = o; o = (o + 2L * n + 3) and 3L.inv()
             val emb = o; o += 4L * v * e
             val wih = o; o += 4L * 4 * hid * e
@@ -38,7 +41,7 @@ class SuggestNN(data: ByteBuffer?, private val words: SuggestLM) {
             val projW = o; o += 4L * e * hid
             val projB = o; o += 4L * e
             val outB = o; o += 4L * v
-            if (v <= 4 || e <= 0 || hid <= 0 || n <= 0 || o != d!!.capacity().toLong()) ok = false   // not the layout this code reads
+            if (!ok || v <= 4 || e <= 0 || hid <= 0 || n <= 0 || o != d!!.capacity().toLong()) ok = false   // not the layout this code reads
             else {
                 V = v; E = e; H = hid; nWords = n
                 this.nnOf = nnOf.toInt(); this.emb = emb.toInt(); this.wih = wih.toInt(); this.whh = whh.toInt(); this.bias = bias.toInt()

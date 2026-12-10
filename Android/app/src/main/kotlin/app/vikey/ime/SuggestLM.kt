@@ -716,17 +716,18 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
                         callers.forEach { it() }
                     }
                 }
+                NextWords.shared   // mapped here, not on the keyboard's thread at its first use
                 val tableSum = touchPages("NextWords.tsv")   // after the models: they don't wait for it
                 main.post { pagesSeen += tableSum; if (pass == generation) readyTable = true }
             }, "vikey-suggest-warm").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
         }
 
-        /** One load per memory page of a model file, through a mapping of its own: the pages come into the OS's file
+        /** One load per memory page (4 KB) of a model file, through a mapping of its own: the pages come into the OS's file
          *  cache, which the keyboard's own mappings share. */
         private fun touchPages(name: String): Int {
             val d = load(name) ?: return 0
             var sum = 0; var i = 0
-            while (i < d.capacity()) { sum += d.get(i).toInt(); i += 16384 }
+            while (i < d.capacity()) { sum += d.get(i).toInt(); i += 4096 }   // every page: Android's are 4 KB (16 KB on some)
             return sum
         }
 
