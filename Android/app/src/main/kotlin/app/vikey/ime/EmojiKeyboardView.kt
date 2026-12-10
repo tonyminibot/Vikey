@@ -315,9 +315,6 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
 
     private fun cellAt(x: Float, y: Float): Cell? {
         if (!gridRect.contains(x, y)) return null
-        // the system's grid (measured) lets the last row's cells reach a few dp into the category bar: that strip is the
-        // bar's, so a touch there never picks an emoji
-        if (!searching && y >= barRect.top) return null
         val cx = x + scrollX
         return cells.firstOrNull { it.rect.contains(cx, y) }
     }
@@ -326,7 +323,9 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
         tmp.set(backRect); tmp.inset(0f, -4 * d)
         if (tmp.contains(x, y)) return 1
         if (fieldRect.contains(x, y)) return 2
-        if (searching || !barRect.contains(x, y)) return 0
+        // the system's grid (measured) lets the last row's cells reach a few dp into the bar's box, above its icons: the
+        // bar takes touches only below the last row, so every row's whole cell picks its emoji
+        if (searching || !barRect.contains(x, y) || y < gridRect.bottom) return 0
         if (abcRect.contains(x, y)) return 3
         if (delRect.contains(x, y)) return 4
         for ((i, r) in catRects.withIndex()) if (r.contains(x, y)) return 10 + i

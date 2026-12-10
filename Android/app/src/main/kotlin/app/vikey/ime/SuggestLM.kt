@@ -728,6 +728,7 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
             val d = load(name) ?: return 0
             var sum = 0; var i = 0
             while (i < d.capacity()) { sum += d.get(i).toInt(); i += 4096 }   // every page: Android's are 4 KB (16 KB on some)
+            if (d.capacity() > 0) sum += d.get(d.capacity() - 1).toInt()      // and the last: the file needn't start on a page
             return sum
         }
 
