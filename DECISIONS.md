@@ -5,6 +5,72 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 75. Android catches up with iOS (second parity pass)
+
+**Status:** Agreed (2026-12-10): built on branch `parity2/android`, not in a release yet.
+
+**Asked by Tony** (2026-12-10): "let's port all the features and changes/improvements from the iOS/macOS to the other platform. always use the iOS/macOS as the base for other platform (excluding platform specific stuff)". Android's base is the iOS keyboard and app. The first pass (D43, 1.0.26) matched iOS build 23; this one brings Android to iOS 1.0.6 (71).
+
+**Ported, as iOS has it**
+
+- Engine decisions D48-D53, D57, D58, D60-D62 and D69 were already on Android (the shared engine). They now have live cases on the phone (`Android/Tests/cases-android.tsv`), Enter (D62) included. D56 (Telex style) and D59 (: and ; stay) were already there too.
+- The suggestion models: the English and Vietnamese word counts and their next-word networks, and the next-word table. They are the iOS keyboard's own files, copied into the APK at build time and mapped in place. The network's loops run in native code. The APK grows from about 10 MB to 80 MB, the same files the iOS app carries.
+- Opening the keyboard reads no model (D64). The models are paged in on a background thread once the keyboard shows. The strip uses them only when they're ready, and they're marked not ready when it goes away.
+- The strip:
+  - next words after a space;
+  - English completions ranked by the words before (also in Vietnamese mode, for letters that can't be Vietnamese);
+  - Vietnamese completions re-ranked by the Vietnamese model;
+  - the possessive;
+  - letters on their way to a word aren't a typo.
+- Autocorrect reads slips onto neighbouring keys with the sentence (D63), with Decision 26's limits.
+- Key areas follow the sentence mid-word in English (D65) and Vietnamese (D66). A touch just above the space bar after a finished word types space.
+- The iOS 26.5 keyboard:
+  - its geometry: fixed margins and gaps, function keys growing with the width, taller keys on Pro Max-size phones;
+  - its colours, solid (Android has no glass);
+  - field layouts: @ and . for email, a number pad for number, phone and decimal fields, the 123 page for signed numbers, dates and times;
+  - fat-finger guessing only on letter keys;
+  - a tap on an empty strip never types the letter under it.
+- The corner element (LangMark): VI/EN in the strip's corner. Vikey's opening plays at most every 10 minutes, and a switch unfurls the language's name.
+- Space or Return on the 123 page goes back to ABC with the capital after ". ".
+- A touch cut off when the keyboard went away doesn't hold on to a key.
+- Nudges in the empty strip, with the same rules: a review invite after 100 clean auto switches, a bug report after the 2nd undo in a day.
+- The emoji keyboard:
+  - ‹ back;
+  - a grid 53 taller than the letters;
+  - the iOS 26.5 grid, with section titles per section and a circle behind the selected category;
+  - 30 Frequently Used, ranked like Apple's (D68), with Android's old scores carried over once;
+  - an empty search shows them;
+  - search results fill 84%;
+  - in search, Return is a green check and the keys are plain.
+- The app:
+  - the Feedback capsule in the header;
+  - the hidden menu (5 taps on the version), which now holds the diagnostics and their log, plus nudge previews;
+  - the version shows as version (build).
+
+**Adapted to Android**
+
+- The review invite opens the Play listing, as iOS opens the App Store's review page. It shows only when Vikey came from Google Play.
+- The number pads keep a Return column when the field has an action (Next, Done). Android apps don't put a Done bar above the pad as iOS apps do.
+- Web addresses get iOS's web search layout (the space bar and .), not its URL layout (. / .com, no space bar). Android's address bars, Chrome's too, are web-address fields that also take searches.
+- The decimal pad types "." (Android's number fields take that in every locale).
+- Found while testing, fixed: after a theme change (dark mode on or off), the first opening sized the keyboard's window without the system bar, and the bottom row sat under it until the keyboard was opened again.
+
+**Not ported**
+
+- Apple Intelligence (proofread, word fixes, AI next word): iOS FoundationModels; Android has no general on-device model.
+- D67 (each opening frees its views): Android's input method service keeps one view tree and builds a new one only on a configuration change; nothing from an old one stays. `Tests/memtest.py` checks it: after 40 openings with typing, the emoji keyboard and 4 rotations, the Java heap grew 0.4 MB and the view count stayed the same (29).
+- D70 and D71 (iOS's host-ping crash, the launch log), the tall-keyboard frame and the host's glass band: iOS keyboard-extension issues. The hidden menu's "Apple's review sheet": the nudge opens the Play listing instead.
+- The Twitter layout: Android has no such field type. iOS's URL layout: see web addresses above.
+- A teencode row: iOS has none (the Mac has one). Teencode is on, as on iOS.
+- #154 (the typing log records no keys by default): the Mac's typing log; Android's diagnostics log never records keys.
+
+**Tests.**
+- Live, on the emulator: `livetest.py` 39/39 (the nav bar check, 25 shared cases, 13 new Android cases; 8 cases that need desktop keys are skipped); `paritytest.py` 30/30 (also: with the tap model off, the D65 touch types u, as on iOS); `memtest.py` passes (Java heap +0.4 MB, total PSS +7.5 MB after 40 openings).
+- JVM unit tests: 27/27. They cover the suggestion models against the iOS tests' expectations, Frequently Used against Apple's own lists, and the nudges' rules.
+- Model timing on the emulator: next words 2-4 ms (19 ms the first time), completions 1.5-2.3 ms, the next letter's odds under 0.1 ms, the next Telex key under 1.2 ms.
+
+**Details:** `Android/PLAN.md`.
+
 ## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
 
 **Status:** Agreed (2026-12-02): built in 1.0.6 (70), hardened in 1.0.6 (71). Tony: "Cant you so something to collect the original error to fix the root cause?", then "I will install the version with launch log so I can give you the debug log when more future show up".
