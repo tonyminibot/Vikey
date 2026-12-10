@@ -140,10 +140,13 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         KeyboardView.searchTop = null
         updatePortraitWidth()
         root = FrameLayout(this)
+        // a new view (a theme or size change) starts with the last bar height: its first layout, before the insets
+        // come, sized the keyboard's window without it and the bottom row sat under the bar until the next opening
+        root.setPadding(0, 0, 0, navInset)
         root.setOnApplyWindowInsetsListener { v, insets ->   // keep the keys above the gesture bar
             // gesture nav: the IME's own back/switcher strip comes as captionBar, taller than the navigationBars handle
             val b = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.captionBar()).bottom else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-            v.setPadding(0, 0, 0, b); insets
+            navInset = b; v.setPadding(0, 0, 0, b); insets
         }
         keyboard = KeyboardView(this)
         keyboard.listener = this
@@ -159,6 +162,8 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         emojiView = null
         return root
     }
+
+    private var navInset = 0   // the system bar under the keys (px), kept for the next view
 
     /** Pro Max-size phones get taller keys (KeyboardView.tallKeys): the phone's width in portrait, in dp. */
     private fun updatePortraitWidth() { val c = resources.configuration; KeyboardView.portraitWidth = min(c.screenWidthDp, c.screenHeightDp).toFloat() }
