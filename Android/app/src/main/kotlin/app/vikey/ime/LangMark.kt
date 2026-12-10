@@ -8,10 +8,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt

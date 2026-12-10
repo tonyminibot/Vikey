@@ -28,20 +28,21 @@ class SuggestNN(data: ByteBuffer?, private val words: SuggestLM) {
         if (ok) {
             val h = { i: Int -> d!!.getInt(8 + 4 * i) }
             val v = h(0); val e = h(1); val hid = h(2); val n = h(3)
-            var o = 8 + 16
-            val nnOf = o; o = (o + 2 * n + 3) and 3.inv()
-            val emb = o; o += 4 * v * e
-            val wih = o; o += 4 * 4 * hid * e
-            val whh = o; o += 4 * 4 * hid * hid
-            val bias = o; o += 4 * 4 * hid
-            val projW = o; o += 4 * e * hid
-            val projB = o; o += 4 * e
-            val outB = o; o += 4 * v
-            if (o != d!!.capacity()) ok = false   // not the layout this code reads
+            // the sections' offsets in Long: a damaged header must not overflow into a layout that looks right
+            var o = 8L + 16
+            val nnOf = o; o = (o + 2L * n + 3) and 3L.inv()
+            val emb = o; o += 4L * v * e
+            val wih = o; o += 4L * 4 * hid * e
+            val whh = o; o += 4L * 4 * hid * hid
+            val bias = o; o += 4L * 4 * hid
+            val projW = o; o += 4L * e * hid
+            val projB = o; o += 4L * e
+            val outB = o; o += 4L * v
+            if (v <= 4 || e <= 0 || hid <= 0 || n <= 0 || o != d!!.capacity().toLong()) ok = false   // not the layout this code reads
             else {
                 V = v; E = e; H = hid; nWords = n
-                this.nnOf = nnOf; this.emb = emb; this.wih = wih; this.whh = whh; this.bias = bias
-                this.projW = projW; this.projB = projB; this.outB = outB
+                this.nnOf = nnOf.toInt(); this.emb = emb.toInt(); this.wih = wih.toInt(); this.whh = whh.toInt(); this.bias = bias.toInt()
+                this.projW = projW.toInt(); this.projB = projB.toInt(); this.outB = outB.toInt()
             }
         }
         b = if (ok) d else null
@@ -133,7 +134,7 @@ class SuggestNN(data: ByteBuffer?, private val words: SuggestLM) {
         try { return next(before)?.copyOf() } finally { forceKotlin = was; fedText = null; probsReady = false }
     }
     private var forceKotlin = false
-    private val native: Boolean get() = nativeLoaded && !forceKotlin
+    private val native: Boolean get() = nativeLoaded && !forceKotlin && b?.isDirect == true   // the native loops read a direct (mapped) buffer
 
     /** The loops, as suggest_nn.cpp runs them: dot products in 8 running sums combined pairwise, then the bias;
      *  exp and tanh in double, rounded to float. */

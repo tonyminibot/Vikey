@@ -678,6 +678,8 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
          *  doesn't touch them until then: reading ~70 MB while it opened made the iOS keyboard slow to come up (Tony,
          *  builds 57-59). Main thread only. */
         var readyEN = false; var readyVI = false
+        /** The next-word table (NextWords.tsv) is in memory too: the strip's last fallback. */
+        var readyTable = false
         private var warming = false
         private var generation = 0          // a pass started before the keyboard last went away counts for nothing
         private val waiting = ArrayList<() -> Unit>()   // told each time a language becomes ready
@@ -688,7 +690,7 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
          *  the main thread and calls `done` (also when it joins a pass already under way). Cheap when they're still in
          *  memory from the last time. Main thread only. */
         fun warmUp(vietnameseFirst: Boolean, done: () -> Unit) {
-            if (readyEN && readyVI) return
+            if (readyEN && readyVI && readyTable) return
             waiting.add(done)
             if (warming) return
             warming = true
@@ -714,6 +716,8 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
                         callers.forEach { it() }
                     }
                 }
+                val tableSum = touchPages("NextWords.tsv")   // after the models: they don't wait for it
+                main.post { pagesSeen += tableSum; if (pass == generation) readyTable = true }
             }, "vikey-suggest-warm").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
         }
 
@@ -728,11 +732,11 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
 
         /** The keyboard went away: Android may drop the pages before it's back, so the next opening pages them in
          *  again (a pass still under way no longer counts). */
-        fun coolDown() { readyEN = false; readyVI = false; generation++; warming = false; waiting.clear() }
+        fun coolDown() { readyEN = false; readyVI = false; readyTable = false; generation++; warming = false; waiting.clear() }
 
         /** Tests: use the files at once. */
         fun warmUpNow() {
-            readyEN = true; readyVI = true
+            readyEN = true; readyVI = true; readyTable = true
             for (lm in listOf(shared, vietnamese)) if (!lm.isEmpty && lm.cumulative == null) lm.cumulative = lm.runningSums()
             if (!vietnamese.isEmpty && vietnamese.telex == null) vietnamese.telex = vietnamese.buildTelex()
         }

@@ -215,4 +215,10 @@ class SuggestLMTests {
         println("JVM: network from scratch (Kotlin loops, ~9 tokens) %.1f ms; nextWords %.1f ms; completions %.1f ms"
             .format((t1 - t0) / 1e6, (t3 - t2) / 1e6, (t5 - t4) / 1e6))
     }
+
+    /** An apostrophe between letters is part of the word: "don't" is not the table's "t" row. */
+    @Test fun nextWordsKeepContractionsWhole() {
+        assertEquals(listOf("i", "don't"), NextWords.lastWords("I don't "))
+        assertEquals(listOf("thank", "you"), NextWords.lastWords("thank you "))
+    }
 }

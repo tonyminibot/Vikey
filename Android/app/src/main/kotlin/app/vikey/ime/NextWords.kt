@@ -72,6 +72,8 @@ class NextWords(data: ByteBuffer?) {
             while (i > 0) {
                 val cp = before.codePointBefore(i); i -= Character.charCount(cp)
                 if (Character.isLetter(cp) || (Character.getType(cp) == Character.NON_SPACING_MARK.toInt())) { cur.insert(0, String(Character.toChars(cp))); continue }
+                // an apostrophe between letters is part of the word: "don't" is not the word "t"
+                if ((cp == '\''.code || cp == '’'.code) && cur.isNotEmpty() && i > 0 && Character.isLetter(before.codePointBefore(i))) { cur.insert(0, '\''); continue }
                 if (cur.isNotEmpty()) { words.add(0, cur.toString().lowercase()); cur.setLength(0) }
                 if (words.size == 2 || cp != ' '.code) break
             }

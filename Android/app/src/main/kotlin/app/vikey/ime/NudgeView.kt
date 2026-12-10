@@ -28,8 +28,12 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
     var dark = false
     var kind = Nudges.Kind.REVIEW; private set
     private var start = 0L
-    private var folding = false; private var foldStart = 0L; private var onFolded: (() -> Unit)? = null
+    private var foldStart = 0L; private var onFolded: (() -> Unit)? = null
     var visible = false; private set
+    /** Folding away: no longer takes a tap. */
+    var folding = false; private set
+    /** Visible and not folding: its button and ✕ take taps. */
+    val interactive get() = visible && !folding
     /** Where the button and the ✕ are (px), for touches; set while drawing. */
     val buttonRect = RectF(); val closeRect = RectF()
     private var pressedButton = false
@@ -91,7 +95,10 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
         var x = b.left + 14 * d
         val wordX = words.map { val w = wordPaint.measureText(it); val at = x; x += w + 4 * d; at }
         val bh = H - 10 * d
-        val bw = 10 * d + 14 * d + 5 * d + buttonPaint.measureText(action) + 12 * d
+        var bw = 10 * d + 14 * d + 5 * d + buttonPaint.measureText(action) + 12 * d
+        // a long label on a narrow strip: the button stops 4 dp before the ✕, its label a little smaller
+        val room = closeRect.left - 4 * d - (x + 6 * d)
+        while (bw > room && buttonPaint.textSize > 11 * d) { buttonPaint.textSize -= 0.5f * d; bw = 10 * d + 14 * d + 5 * d + buttonPaint.measureText(action) + 12 * d }
         buttonRect.set(x + 6 * d, b.top + 5 * d, x + 6 * d + bw, b.top + 5 * d + bh)
         val full = buttonRect.right + 5 * d - b.left
         val after = 0.1 + words.size * 0.07
@@ -130,7 +137,7 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
             fill.color = brand; fill.alpha = (255 * bAlpha).toInt()
             c.drawRoundRect(buttonRect, bh / 2, bh / 2, fill)
             val s = (14 * d).toInt(); val sx = (buttonRect.left + 10 * d).toInt(); val sy = (buttonRect.centerY() - s / 2f).toInt()
-            val ic = icon(if (kind == Nudges.Kind.REVIEW) app.vikey.R.drawable.ic_star_fill else R.drawable.ic_ladybug)
+            val ic = icon(if (kind == Nudges.Kind.REVIEW) R.drawable.ic_star_fill else R.drawable.ic_ladybug)
             ic.setTint(Color.WHITE); ic.alpha = (255 * bAlpha).toInt(); ic.setBounds(sx, sy, sx + s, sy + s)
             c.save(); c.rotate(sRot.toFloat(), sx + s / 2f, sy + s / 2f); c.scale(sScale.toFloat(), sScale.toFloat(), sx + s / 2f, sy + s / 2f); ic.draw(c); c.restore()
             buttonPaint.alpha = (255 * bAlpha).toInt()

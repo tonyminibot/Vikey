@@ -65,7 +65,7 @@ class Nudges(private val d: Store, private val clock: () -> Double = { System.cu
     }
 
     private fun bugDue(): Boolean {
-        if (now < double(BUG_PAUSED_UNTIL) || times(UNDOS).size < 2) return false
+        if (now < double(BUG_PAUSED_UNTIL) || times(UNDOS).count { it > now - DAY } < 2) return false   // two undos in the last day
         val shown = times(BUG_SHOWN)
         return shown.none { it > now - DAY } && shown.count { it > now - 7 * DAY } < 3
     }

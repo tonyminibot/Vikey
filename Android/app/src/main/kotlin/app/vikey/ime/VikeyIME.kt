@@ -121,7 +121,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
             if (i.hasExtra("tapmodel")) KeyboardView.tapModelOn = i.getBooleanExtra("tapmodel", true)
             if (i.hasExtra("nudge") && ::keyboard.isInitialized) Nudges.Kind.of(i.getStringExtra("nudge")!!)?.let { keyboard.showNudge(it) }
             if (i.hasExtra("intro") && ::keyboard.isInitialized) keyboard.mark.playIntro()
-            if (i.getBooleanExtra("gc", false)) { Runtime.getRuntime().gc(); System.runFinalization(); Runtime.getRuntime().gc() }   // memtest.py
+            if (i.getBooleanExtra("gc", false)) { Runtime.getRuntime().gc(); System.runFinalization(); Runtime.getRuntime().gc(); resultCode = 7 }   // memtest.py checks the 7
             if (i.getBooleanExtra("bench", false) &&SuggestLM.readyEN && SuggestLM.readyVI) {   // the models' cost on this device
                 fun ms(f: () -> Unit): Double { val t0 = SystemClock.elapsedRealtimeNanos(); f(); return (SystemClock.elapsedRealtimeNanos() - t0) / 1e6 }
                 val texts = listOf("I want to ", "Thank you so much for ", "Can we meet ", "The weather is ", "Let me know if ")
@@ -131,6 +131,14 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
                 val vi = listOf("cảm ơn ", "hôm nay ", "mình đi ").map { t -> ms { SuggestLM.vietnamese.nextWords(t, 3) } }
                 val keys = listOf("mùa ", "kỳ ", "hôm ").map { t -> ms { SuggestLM.vietnamese.nextKeys("th", t, VI_TONE_NOW) } }
                 android.util.Log.i("VikeyTest", "bench native=${SuggestNN.nativeLoaded} nextWordsEN=$next completions=$comp nextLetters=$letters nextWordsVI=$vi nextKeys=$keys")
+                // the native loops against the Kotlin ones (the JVM tests' path), on the shipped models
+                for ((lm, ctx) in listOf(SuggestLM.shared to "Thank you so much for ", SuggestLM.shared to "Can we meet ", SuggestLM.vietnamese to "cảm ơn ", SuggestLM.vietnamese to "hôm nay mình ")) {
+                    val nn = lm.nn ?: continue
+                    val a = nn.next(ctx)?.copyOf() ?: continue; val b = nn.nextUsingKotlin(ctx) ?: continue
+                    var diff = 0f; for (j in a.indices) diff = maxOf(diff, kotlin.math.abs(a[j] - b[j]))
+                    fun top(p: FloatArray) = p.indices.sortedByDescending { p[it] }.take(3)
+                    android.util.Log.i("VikeyTest", "nn native-vs-kotlin \"$ctx\" maxdiff=$diff sameTop3=${top(a) == top(b)}")
+                }
             }
             if (i.getBooleanExtra("report", false)) android.util.Log.i("VikeyTest", "strip=${if (::keyboard.isInitialized) keyboard.suggestions.joinToString("|") { (if (it.highlighted) "*" else "") + it.text } else ""} ready=${SuggestLM.readyEN},${SuggestLM.readyVI} lang=${driver.language}")
         }
@@ -674,7 +682,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         if (!suggestionsDirty || !::keyboard.isInitialized) return
         val t0 = SystemClock.elapsedRealtimeNanos()
         updateSuggestions()
-        englishLetterOdds(); vietnameseKeyOdds()   // read now, between keys, for the next touch (TapModel)
+        if (!isPasswordField) { englishLetterOdds(); vietnameseKeyOdds() }   // read now, between keys, for the next touch (TapModel); never a password
         Diag.suggestMs = maxOf(Diag.suggestMs, (SystemClock.elapsedRealtimeNanos() - t0) / 1e6)
     }
 
@@ -778,7 +786,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         var out: List<String> = if (SuggestLM.readyEN && !SuggestLM.shared.isEmpty && (driver.language == 0 || (isEnglish(last, false) && SuggestLM.shared.id(last) != null)))
             SuggestLM.shared.nextWords(before, 3) else emptyList()
         if (out.isEmpty() && driver.language == 1 && SuggestLM.readyVI && !SuggestLM.vietnamese.isEmpty) out = SuggestLM.vietnamese.nextWords(before, 3)
-        if (out.isEmpty() && SuggestLM.readyEN) out = NextWords.shared.predict(before)   // the table is a model file too: read once the keyboard is up
+        if (out.isEmpty() && SuggestLM.readyTable) out = NextWords.shared.predict(before)   // the table is a model file too: paged in once the keyboard is up
         if (keyboard.shift == KeyboardView.Shift.ON) out = out.map { it.substring(0, 1).uppercase() + it.substring(1) }   // a sentence start
         return out.take(3)
     }
@@ -912,8 +920,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
             if (!::keyboard.isInitialized || !shown || keyboard.suggestions.isNotEmpty() || wordPrefix.isNotEmpty() || keyboard.nudgeShown) return@postDelayed
             val k = nudges.due(afterUndo) ?: return@postDelayed
             if (k == Nudges.Kind.REVIEW && !fromPlay) return@postDelayed
-            nudges.shown(k)
-            keyboard.showNudge(k)
+            if (keyboard.showNudge(k)) nudges.shown(k)   // counted only when it showed (not on a number pad, say)
         }, (after * 1000).toLong())
     }
     private val fromPlay: Boolean get() = try {
@@ -928,8 +935,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         val v = p.getString(Settings.DEBUG_NUDGE, null) ?: return false
         if (v == p.getString("debugNudgeShown", null)) return false
         val k = Nudges.Kind.of(v.substringBefore(':')) ?: return false
-        p.edit().putString("debugNudgeShown", v).apply()
-        handler.postDelayed({ if (::keyboard.isInitialized) keyboard.showNudge(k) }, 2300)
+        handler.postDelayed({ if (::keyboard.isInitialized && keyboard.showNudge(k)) p.edit().putString("debugNudgeShown", v).apply() }, 2300)
         return true
     }
 
@@ -962,7 +968,8 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
 
     /** Browsing the emoji (not searching): the grid is taller than the letters, like the system emoji keyboard. */
     private val browsingEmoji get() = emojiView.let { it != null && it.visibility == View.VISIBLE && !it.searching }
-    private fun emojiHeightPx() = heightPx() + (EmojiKeyboardView.extraHeight(resources) * resources.displayMetrics.density).toInt()
+    /** The letters' height with the strip, whatever the strip setting (the grid's five rows need it), plus the extra. */
+    private fun emojiHeightPx() = ((KeyboardView.keyboardHeightWithStrip(compact) + EmojiKeyboardView.extraHeight(resources)) * resources.displayMetrics.density).toInt()
 
     private fun showEmoji() {
         clearWord()

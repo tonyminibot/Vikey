@@ -71,4 +71,13 @@ class NudgesTests {
         m.autoSwitched(); t += 10; m.manualSwitch(); m.manualSwitch()
         assertNull("a switch long after isn't an undo", m.due(afterUndo = true))
     }
+
+    /** Only undos of the last day count: two from yesterday and a manual switch today aren't a bug invite. */
+    @Test fun oldUndosDontCount() {
+        val n = make()
+        n.undone(); n.undone()
+        t += 86401
+        n.manualSwitch()   // long after any auto switch: not an undo
+        assertNull(n.due(afterUndo = true))
+    }
 }

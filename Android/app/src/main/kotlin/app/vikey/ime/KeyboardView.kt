@@ -88,7 +88,13 @@ class KeyboardView(ctx: Context) : View(ctx) {
     var diagnostics: String? = null
         set(v) { field = v; invalidate() }
     var suggestions: List<Suggestion> = emptyList()
-        set(v) { if (field != v) { field = v; if (v.isNotEmpty()) nudge.fold(); invalidate() } }
+        set(v) {
+            if (field == v) return
+            field = v
+            // words coming in: the nudge goes at once (its fold isn't drawn under them), and a finger on it no longer acts
+            if (v.isNotEmpty() && nudge.visible) { nudge.hideNow(); if (barTarget < -1) cancelBar() }
+            invalidate()
+        }
     /** The letters typed so far in the current word and the mode, for the fat-finger model. */
     var wordContext: (() -> Pair<String, Boolean>?)? = null   // null: no fat-finger guessing (password fields)
     /** A word under way: the chances of the next letter (a…z, then the word ending here), from the sentence
@@ -131,6 +137,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
         /** Keyboard height in dp. */
         fun keyboardHeight(compact: Boolean): Float { val m = metrics(compact); return m.top + 3 * m.pitch + m.keyH + m.bottom }
+        /** The height with the strip on, whatever the setting: the emoji keyboard's grid needs that room. */
+        fun keyboardHeightWithStrip(compact: Boolean): Float { val on = barOn; barOn = true; return try { keyboardHeight(compact) } finally { barOn = on } }
 
         val alternateTable: Map<String, List<String>> = mapOf(
             "a" to listOf("a", "ă", "â", "á", "à", "ả", "ã", "ạ"), "e" to listOf("e", "ê", "é", "è", "ẻ", "ẽ", "ẹ"),
@@ -326,8 +334,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         mark.playIntro()
     }
 
-    /** A nudge on the empty strip, opening as the corner mark does. */
-    fun showNudge(k: Nudges.Kind) { if (suggestions.isEmpty() && barVisible) { nudge.show(k); invalidate() } }
+    /** A nudge on the empty strip, opening as the corner mark does. False when it can't show (words in the strip, no strip). */
+    fun showNudge(k: Nudges.Kind): Boolean {
+        if (suggestions.isNotEmpty() || !barVisible || width == 0) return false
+        nudge.show(k); invalidate(); return true
+    }
     val nudgeShown get() = nudge.visible
 
     // MARK: drawing
@@ -353,8 +364,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         } }
         val r = 8.5f * d
         for (k in keys) {
-            if (k.kind == KeyKind.Language && langTop) {   // the corner element draws it; the key stays a tap area
-                if (k.pressed) mark.pressed()
+            if (k.kind == KeyKind.Language && langTop) {   // the corner element draws it (it dims on touch); the key stays a tap area
                 mark.draw(c, k.frame.left, k.frame.top, k.frame.height())
                 continue
             }
@@ -560,7 +570,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         Diag.touchStart = SystemClock.uptimeMillis()
         Diag.delayMs = max(Diag.delayMs, (Diag.touchStart - eventTime).toDouble())
         if (barVisible && barRect().contains(x, y) && touchKey == null) {   // the strip: picks on lift, like a UIButton
-            if (nudge.visible && suggestions.isEmpty()) {
+            if (nudge.interactive && suggestions.isEmpty()) {
                 barTarget = when { nudge.closeRect.contains(x, y) -> -2; nudge.buttonRect.contains(x, y) -> -3; else -> -1 }
                 if (barTarget == -3) nudge.press(true)
                 if (barTarget != -1) barPointer = id
@@ -601,8 +611,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val i = barTarget; cancelBar()
         val b = barRect(); b.inset(0f, -8 * d)
         when {
-            i == -2 && nudge.closeRect.contains(x, y) -> { val k = nudge.kind; nudge.fold { onNudge?.invoke(k, false) } }
-            i == -3 && nudge.buttonRect.contains(x, y) -> { val k = nudge.kind; onNudge?.invoke(k, true); nudge.fold() }
+            // the ✕ or the button, if that nudge is still there to take it: recorded now, the fold is only the look
+            i == -2 && nudge.interactive && nudge.closeRect.contains(x, y) -> { onNudge?.invoke(nudge.kind, false); nudge.fold() }
+            i == -3 && nudge.interactive && nudge.buttonRect.contains(x, y) -> { onNudge?.invoke(nudge.kind, true); nudge.fold() }
             i >= 0 && b.contains(x, y) && barCell(x) == i && i < suggestions.size -> listener?.keyboardPickSuggestion(i)
         }
     }
@@ -689,7 +700,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun showAlternates(k: Key) {
         val kind = k.kind as? KeyKind.Char ?: return
-        val list = alternateTable[kind.c] ?: return
+        // the phone pad's + holds * and # (tone dialing), as iOS's phone pad has them
+        val list = (if (layer == Layer.NUMPAD && kind.c == "+") listOf("+", "*", "#") else alternateTable[kind.c]) ?: return
         val upper = shift != Shift.OFF && layer == Layer.LETTERS
         popupKey = null
         alternates = list.map { if (upper) it.uppercase() else it }

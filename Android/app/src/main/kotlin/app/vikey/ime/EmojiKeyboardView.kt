@@ -163,8 +163,9 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
         val Wpx = width.toFloat(); val Hpx = height.toFloat()
         if (Wpx <= 0) return
         val W = Wpx / d; val H = Hpx / d
-        // measured at 402 and 440 dp; in between, interpolated
-        fun lerp(at402: Float, at440: Float) = at402 + (W - 402) * (at440 - at402) / 38
+        // measured at 402 and 440 dp; in between, interpolated; wider windows (landscape, tablets) keep the 440 numbers
+        val Wl = W.coerceIn(402f, 440f)
+        fun lerp(at402: Float, at440: Float) = at402 + (Wl - 402) * (at440 - at402) / 38
         val fieldH = 40f; val backW = 44f; val inner = 12f
         backRect.set(2 * d, 9.33f * d, (2 + backW) * d, (9.33f + fieldH) * d)                       // ‹ in the corner, the field after it
         fieldRect.set((backW + 2) * d, 9.33f * d, (W - 10) * d, (9.33f + fieldH) * d)               // 10 from the right, 9.33 from the top
@@ -189,7 +190,9 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
             band = (glyphTop - (rowPitch - GLYPH) / 2 - titleTop) * d
             firstLeft = (glyphLeft - (colPitch - GLYPH) / 2) * d
             glyphSize = sizeFor(GLYPH * d)
-            gridRect.set(0f, titleTop * d, Wpx, titleTop * d + band + 5 * rowPitch * d)
+            // 5 rows like the system; fewer when the window is shorter (landscape): every row's middle above the category bar
+            val rows = ((H - 26.67f - 22 - titleTop - band / d) / rowPitch + 0.5f).toInt().coerceIn(1, 5)
+            gridRect.set(0f, titleTop * d, Wpx, titleTop * d + band + rows * rowPitch * d)
             // columns of 5, sections side by side with a little more air between them (SystemEmojiLayout)
             var x = firstLeft
             for ((s, c) in categories.withIndex()) {
@@ -198,10 +201,10 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
                 if (s > 0) x += sectionGap * d
                 titles.add(Title(x, c.title.uppercase()))
                 for (i in 0 until n) {
-                    val l = x + (i / 5) * colPitch * d; val t = gridRect.top + band + (i % 5) * rowPitch * d
+                    val l = x + (i / rows) * colPitch * d; val t = gridRect.top + band + (i % rows) * rowPitch * d
                     cells.add(Cell(c.items[i], s, RectF(l, t, l + colPitch * d, t + rowPitch * d)))
                 }
-                x += ((n + 4) / 5) * colPitch * d
+                x += ((n + rows - 1) / rows) * colPitch * d
             }
             contentW = x + 8 * d
             // the category bar: centred 26.67 above the bottom edge; ABC, 9 icons 35.4 apart (at 440) around the middle, delete
