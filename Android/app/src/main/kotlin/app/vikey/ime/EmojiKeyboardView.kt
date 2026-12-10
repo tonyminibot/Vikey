@@ -82,6 +82,7 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
     /** Builds the categories (the index loads in the background when the keyboard opens, so this is quick). */
     fun load() {
         if (categories.isNotEmpty()) { reloadRecents(); return }
+        EmojiUsage.migrate(PrefsStore(prefs))   // Android's fading scores from before D68, once
         val all = EmojiIndex.get(context).all
         fun g(vararg ids: Int) = all.filter { it.group in ids }
         val t = listOf(
@@ -102,8 +103,8 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
 
     private fun reloadRecents() {
         if (categories.isEmpty()) return
-        val byChar = EmojiIndex.get(context).all.associateBy { it.char }
-        categories[0].items = EmojiUsage.frequent(prefs, 24).mapNotNull { byChar[it] }
+        val byChar = EmojiIndex.get(context).byChar
+        categories[0].items = EmojiUsage.frequent(PrefsStore(prefs), 30).mapNotNull { byChar[it] }   // 6 columns of 5, like the system
         layoutGrid()
     }
 
@@ -318,7 +319,7 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
     private fun choose(s: String, e: Emoji) {
         if (haptics) feedback?.tick(this) else feedback?.click()
         listener?.emojiInsert(s)
-        EmojiUsage.record(e.char, prefs)
+        EmojiUsage.record(e.char, PrefsStore(prefs))
     }
 
     private fun showSkins(e: Emoji, over: RectF) {
