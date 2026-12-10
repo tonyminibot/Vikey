@@ -119,6 +119,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
             if ((i.hasExtra("autocap") || i.hasExtra("autocorrect") || i.hasExtra("suggestions")) && ::keyboard.isInitialized) { loadSettings(); updateAutoShift(lastContext ?: "") }
             // the tap model off measures the engine's pick alone; nudges on demand (tests and screenshots)
             if (i.hasExtra("tapmodel")) KeyboardView.tapModelOn = i.getBooleanExtra("tapmodel", true)
+            if (i.hasExtra("nudgeEnglish")) NudgeView.englishForTests = i.getBooleanExtra("nudgeEnglish", false)
             if (i.hasExtra("nudge") && ::keyboard.isInitialized) Nudges.Kind.of(i.getStringExtra("nudge")!!)?.let { keyboard.showNudge(it) }
             if (i.hasExtra("intro") && ::keyboard.isInitialized) keyboard.mark.playIntro()
             if (i.getBooleanExtra("gc", false)) { Runtime.getRuntime().gc(); System.runFinalization(); Runtime.getRuntime().gc(); resultCode = 7 }   // memtest.py checks the 7

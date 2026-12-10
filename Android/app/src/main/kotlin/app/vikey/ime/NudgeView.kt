@@ -52,12 +52,14 @@ class NudgeView(private val view: View, private val ctx: Context, private val d:
 
     companion object {
         /** The words and the action, as Tony wrote them, in the phone's language (the keyboard's, like iOS). */
+        /** Debug builds: the copy in English or Vietnamese whatever the phone's language (narrow-screen checks). */
+        var englishForTests: Boolean? = null
         fun copy(k: Nudges.Kind, english: Boolean): Pair<String, String> = when (k) {
             Nudges.Kind.REVIEW -> if (english) "Like Vikey?" to "Rate it" else "Thích Vikey?" to "Gửi đánh giá"
             Nudges.Kind.BUG -> if (english) "Found a bug?" to "Send feedback" else "Gặp lỗi?" to "Gửi góp ý"
         }
     }
-    private val english get() = android.content.res.Resources.getSystem().configuration.locales[0].language != "vi"
+    private val english get() = englishForTests ?: (android.content.res.Resources.getSystem().configuration.locales[0].language != "vi")
 
     fun show(k: Nudges.Kind) { kind = k; visible = true; folding = false; start = SystemClock.uptimeMillis(); view.postInvalidateOnAnimation() }
     /** Folds away: the words drop right to left, the button spins out, the capsule closes. */
