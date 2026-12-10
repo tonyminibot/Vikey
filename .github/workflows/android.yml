@@ -3,9 +3,9 @@ on:
   push:
     branches: [main, android]
     tags: ['v*']
-    paths: ['Android/**', 'Engine/**', 'project.yml', '.github/workflows/android.yml']
+    paths: ['Android/**', 'Engine/**', 'iOS/Keyboard/*.bin', 'iOS/Keyboard/NextWords.tsv', 'App/Resources/Emoji.json', 'project.yml', '.github/workflows/android.yml']
   pull_request:
-    paths: ['Android/**', 'Engine/**']
+    paths: ['Android/**', 'Engine/**', 'iOS/Keyboard/*.bin', 'iOS/Keyboard/NextWords.tsv', 'App/Resources/Emoji.json']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -31,6 +31,9 @@ jobs:
           echo "$KS" | base64 -d > Android/release.jks
           printf '%s\n' "$PROPS" > Android/keystore.properties
           echo "storeFile=$PWD/Android/release.jks" >> Android/keystore.properties
+      - name: Unit tests
+        working-directory: Android
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build
         working-directory: Android
         run: ./gradlew --no-daemon assembleRelease
