@@ -48,8 +48,8 @@ class Nudges(private val d: Store, private val clock: () -> Double = { System.cu
         setTimes(UNDOS, (times(UNDOS) + now).filter { it > day })
     }
 
-    /** A manual switch: an undo when it comes right after an auto switch (within 5 seconds). */
-    fun manualSwitch() { if (now - double(LAST_AUTO_SWITCH) < 5) undone() }
+    /** A manual switch: an undo when it comes right after an auto switch (within 5 seconds). True when it was one. */
+    fun manualSwitch(): Boolean { if (now - double(LAST_AUTO_SWITCH) >= 5) return false; undone(); return true }
 
     /** The nudge due now, if any: the bug report (only right after an undo), else the review invite. */
     fun due(afterUndo: Boolean = false): Kind? {

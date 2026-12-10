@@ -471,7 +471,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
                 if (kind.l == KeyboardView.Layer.LETTERS) updateAutoShift(lastContext ?: "")   // back on ABC after a new line or ". ": the capital shows
             }
             KeyKind.Language -> {
-                nudges.manualSwitch(); nudgeSoon(afterUndo = true)
+                nudgeSoon(afterUndo = nudges.manualSwitch())   // the bug invite only when this switch undid an auto one
                 lastCorrection = null; driver.manualSwitch(now); fieldLanguage = null; saveLanguage(); refresh()
             }
             KeyKind.Globe -> if (Build.VERSION.SDK_INT >= 28) switchToNextInputMethod(false) else keyboardGlobeHold()

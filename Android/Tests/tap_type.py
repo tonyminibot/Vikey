@@ -64,7 +64,8 @@ def type_text(text, top=None, bar_on=True, delay=0.06):
         low = ch.lower()
         if ch in "\n\b ":   # Return, Delete and Space are on every page; Return and Space go back to ABC (like iOS)
             cmds.append((ch, L[ch]))
-            if ch != "\b": layer = "abc"
+            if ch != "\b":
+                layer = "abc"
             continue
         if low in L and not (ch.isdigit()):
             if layer != "abc": cmds.append(("\x10layer", L["\x10layer"])); layer = "abc"
@@ -78,10 +79,15 @@ def type_text(text, top=None, bar_on=True, delay=0.06):
             if layer == "abc": cmds.append(("\x10layer", L["\x10layer"])); layer = "123"
             if layer == "123": cmds.append(("\x10sym", L["\x10sym"])); layer = "sym"
             cmds.append((ch, L["@" + ch]))
-        elif ch in ALT: cmds.append(("alt", ALT[ch]))
+        elif ch in ALT:   # long-press alternates are on the letters
+            if layer != "abc":
+                cmds.append(("\x10layer", L["\x10layer"])); layer = "abc"
+            cmds.append(("alt", ALT[ch]))
         else: raise SystemExit("no key for %r" % ch)
         if ch == " ": layer = "abc"   # space returns to letters (like iOS)
         if ch in ".,?!'" and layer == "123" and ch == "'": layer = "abc"
+    if layer != "abc":   # each call starts on the letters: end there too
+        cmds.append(("\x10layer", L["\x10layer"]))
     batch = []
     def flush():
         if batch: sh("; ".join("input tap %d %d; sleep %.2f" % (x, top + y, w) for x, y, w in batch)); batch.clear()

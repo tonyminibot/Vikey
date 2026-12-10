@@ -680,6 +680,7 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
         var readyEN = false; var readyVI = false
         /** The next-word table (NextWords.tsv) is in memory too: the strip's last fallback. */
         var readyTable = false
+        private var tableWaiting: List<() -> Unit> = emptyList()   // told again once the table is ready
         private var warming = false
         private var generation = 0          // a pass started before the keyboard last went away counts for nothing
         private val waiting = ArrayList<() -> Unit>()   // told each time a language becomes ready
@@ -712,13 +713,19 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
                         if (pass != generation) return@post
                         if (vi) readyVI = true else readyEN = true
                         val callers = ArrayList(waiting)
-                        if (n == order.size - 1) { warming = false; waiting.clear() }
+                        if (n == order.size - 1) { warming = false; waiting.clear(); tableWaiting = callers }
                         callers.forEach { it() }
                     }
                 }
                 NextWords.shared   // mapped here, not on the keyboard's thread at its first use
                 val tableSum = touchPages("NextWords.tsv")   // after the models: they don't wait for it
-                main.post { pagesSeen += tableSum; if (pass == generation) readyTable = true }
+                main.post {   // posted after the last language's: its callers are known, and told again (the strip may use the table)
+                    pagesSeen += tableSum
+                    val callers = tableWaiting; tableWaiting = emptyList()
+                    if (pass != generation) return@post
+                    readyTable = true
+                    callers.forEach { it() }
+                }
             }, "vikey-suggest-warm").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
         }
 
