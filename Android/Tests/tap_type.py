@@ -62,9 +62,9 @@ def type_text(text, top=None, bar_on=True, delay=0.06):
     top = top or ime_top(); L = layout(bar_on); cmds = []; layer = "abc"
     for ch in text:
         low = ch.lower()
-        if ch in "\n\b":   # Return and Delete are on every page; Return goes back to ABC (like iOS)
+        if ch in "\n\b ":   # Return, Delete and Space are on every page; Return and Space go back to ABC (like iOS)
             cmds.append((ch, L[ch]))
-            if ch == "\n": layer = "abc"
+            if ch != "\b": layer = "abc"
             continue
         if low in L and not (ch.isdigit()):
             if layer != "abc": cmds.append(("\x10layer", L["\x10layer"])); layer = "abc"

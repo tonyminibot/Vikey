@@ -4,14 +4,17 @@ opening's views in a keyboard process it reused, until it killed the keyboard; A
 one view tree and makes a new one only on a configuration change, so this checks that nothing grows: the keyboard is
 opened and closed N times (with typing, the emoji keyboard and a rotation every 10 openings), and the app's Java heap
 and total PSS must stay within a budget of the first reading. Needs the app's main screen open and Vikey selected.
-Exit code = number of failures."""
+Needs a DEBUG build (its receiver runs the GC before each reading and answers 7) with the strip on (Suggestions or
+Auto-correct, the defaults). Exit code = number of failures."""
 import os, re, sys, time
 sys.path.insert(0, os.path.dirname(__file__))
 from tap_type import type_text, sh, ime_top, layout
-from livetest import find_field, clear_field
+from livetest import find_field, clear_field, field_text
 
 def meminfo():
-    sh("am broadcast -a app.vikey.DEBUG -p app.vikey --ez gc true >/dev/null"); time.sleep(1.0)
+    r = sh("am broadcast -a app.vikey.DEBUG -p app.vikey --ez gc true")
+    if "result=7" not in r: raise SystemExit("needs a DEBUG build of Vikey (no answer to the GC request): " + r.strip())
+    time.sleep(1.0)
     x = sh("dumpsys meminfo app.vikey")
     pss = int(re.search(r"TOTAL PSS:\s+(\d+)", x).group(1)) if re.search(r"TOTAL PSS:\s+(\d+)", x) else int(re.search(r"TOTAL\s+(\d+)", x).group(1))
     heap = int(re.search(r"Java Heap:\s+(\d+)", x).group(1))
@@ -19,6 +22,14 @@ def meminfo():
     return pss, heap, views
 
 def main(n=40, budget_heap_kb=3000, budget_pss_kb=12000):
+    rot = sh("settings get system accelerometer_rotation").strip(), sh("settings get system user_rotation").strip()
+    try: run(n, budget_heap_kb, budget_pss_kb)
+    finally:   # the rotation settings as they were, also after a failure
+        for k, v in zip(("accelerometer_rotation", "user_rotation"), rot):
+            if v and v != "null": sh("settings put system %s %s" % (k, v))
+        sh("am broadcast -a app.vikey.DEBUG -p app.vikey --ez autocap true >/dev/null")
+
+def run(n, budget_heap_kb, budget_pss_kb):
     fx, fy = find_field()
     sh("input tap %d %d" % (fx, fy)); time.sleep(1.5)
     top = ime_top(); L = layout()
@@ -26,7 +37,12 @@ def main(n=40, budget_heap_kb=3000, budget_pss_kb=12000):
     first = meminfo(); print("start   pss=%d KB heap=%d KB views=%d" % first)
     for i in range(1, n + 1):
         sh("input tap %d %d" % (fx, fy)); time.sleep(0.9)
-        if i % 5 == 0: type_text("hello vikey ", top); clear_field()
+        if i % 5 == 0:   # typing must really reach the field: wrong key positions would leave the keyboard idle
+            clear_field(); sh("am broadcast -a app.vikey.DEBUG -p app.vikey --ei lang 0 --ez letters true --ez autocap false >/dev/null")
+            type_text("hello world ", top); time.sleep(0.5)
+            got = field_text()
+            if got != "hello world ": raise SystemExit("typing didn't reach the field (got %r): is the strip on?" % got)
+            clear_field()
         if i % 7 == 0:
             ex, ey = L["\x10emoji"]; sh("input tap %d %d" % (ex, top + ey)); time.sleep(0.8)
         if i % 10 == 0:
