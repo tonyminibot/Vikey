@@ -42,7 +42,8 @@ final class ProofreadPanel: UIView {
         super.layoutSubviews()
         // the buttons sit where the bottom row of keys is: the same side margin, gap, height and bottom inset
         let W = bounds.width, side = KeyboardView.side, gap = KeyboardView.gap, M: CGFloat = 16
-        let m = KeyboardView.metrics(compactHeight: false), bh = m.keyH, bottom = m.bottom
+        let wide = KeyboardView.wideKeys, tall = KeyboardView.tallKeys
+        let bh: CGFloat = wide ? 49.4 : tall ? 45 : 43, bottom: CGFloat = wide ? 3 : tall ? 5.67 : 3
         let by = bounds.height - bh - bottom
         title.frame = CGRect(x: M, y: 14, width: W - 2 * M, height: 18)
         text.frame = CGRect(x: M, y: 40, width: W - 2 * M, height: max(0, by - 52))
