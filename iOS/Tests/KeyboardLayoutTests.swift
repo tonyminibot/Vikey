@@ -76,7 +76,9 @@ final class LanguageKeyProposalTests: XCTestCase {
 /// Key frames vs the iOS 26.5 system keyboard, measured from simulator screenshots of iPhone 17 Pro Max (440 pt).
 final class SystemKeyboardGeometryTests: XCTestCase {
     func testMatchesSystemKeyboardAt440() throws {
-        guard KeyboardView.tallKeys else { throw XCTSkip("needs a Pro Max-size simulator") }
+        let had = KeyboardView.portraitWidthForTests
+        KeyboardView.portraitWidthForTests = 440   // a Pro Max's sizes on any simulator (CodeRabbit on #163)
+        defer { KeyboardView.portraitWidthForTests = had }
         KeyboardView.barOn = true; KeyboardView.langStyle = 1
         let kb = KeyboardView(frame: CGRect(x: 0, y: 0, width: 440, height: KeyboardView.keyboardHeight(compactHeight: false)))
         kb.layoutIfNeeded()
