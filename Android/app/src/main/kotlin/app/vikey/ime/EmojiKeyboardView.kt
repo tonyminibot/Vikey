@@ -219,9 +219,13 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
             barRect.set(0f, (mid - barH / 2) * d, Wpx, (mid + barH / 2) * d)
             abcRect.set(6 * d, barRect.top, 56 * d, barRect.bottom)
             delRect.set((W - 51.5f) * d, barRect.top, (W - 5.5f) * d, barRect.bottom)
-            val step = 35.4f * W / 440; val n = categories.size
+            // the icons stay between ABC and delete: on narrow keyboards (320) the iOS spacing would reach into delete
+            val n = categories.size; val left = 56f; val right = W - 51.5f
+            val step = minOf(35.4f * W / 440, (right - left) / max(1, n))
+            val half = n * step / 2; val lo = left + half; val hi = right - half
+            val centre = if (lo <= hi) (W / 2).coerceIn(lo, hi) else (left + right) / 2
             for (i in 0 until n) {
-                val cx = W / 2 + (i - (n - 1) / 2f) * step
+                val cx = centre + (i - (n - 1) / 2f) * step
                 catRects.add(RectF((cx - step / 2) * d, barRect.top, (cx + step / 2) * d, barRect.bottom))
             }
         }

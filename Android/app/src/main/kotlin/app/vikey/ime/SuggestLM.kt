@@ -741,7 +741,10 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
 
         /** The keyboard went away: Android may drop the pages before it's back, so the next opening pages them in
          *  again (a pass still under way no longer counts). */
-        fun coolDown() { readyEN = false; readyVI = false; readyTable = false; generation++; warming = false; waiting.clear() }
+        fun coolDown() {
+            readyEN = false; readyVI = false; readyTable = false; generation++; warming = false; waiting.clear()
+            tableWaiting = emptyList()   // a pass cut short before its table post: its callers (and their keyboard) go too
+        }
 
         /** Tests: use the files at once. */
         fun warmUpNow() {
