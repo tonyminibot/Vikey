@@ -2,8 +2,10 @@
 // types each case's keys with SendInput (as a user would; Vikey's hooks see them), and compares
 // the text that ends up in the control with the expected text. Cases: cases.tsv (name<TAB>start
 // language vi|en<TAB>keys<TAB>expected). Keys: letters, digits, space, punctuation as typed;
-// \b Backspace, \n Enter, \t Tab, {alt+z} hotkey (default), {home} {end} {num0}..{num9} {add} {caps} named keys,
-// {down:alt} {up:alt} (alt, ctrl, shift or one character) a key held across others or auto-repeating. Exit code = number of failures.
+// \b Backspace, \n Enter, \t Tab, {alt+z} hotkey (default), {home} {end} {left} {right} {num0}..{num9} {add} {caps} named keys,
+// {down:alt} {up:alt} (alt, ctrl, shift or one character) a key held across others or auto-repeating,
+// {set:Name=Value} a setting (HKCU\Software\Vikey; a number is a DWORD, anything else a string) that Vikey re-reads at once,
+// put back after the case. Expected text: \n is Enter's new line. Exit code = number of failures.
 #include <windows.h>
 #include <string>
 #include <vector>
@@ -13,6 +15,33 @@
 #include "Prefs.h"
 
 static HWND _edit;
+
+// ---- {set:Name=Value}: settings changed for one case, put back after it ------------------------------------------
+struct Saved { std::wstring name; bool had; DWORD type; std::vector<BYTE> data; };
+static std::vector<Saved> _saved;
+static const wchar_t* ROOT = L"Software\\Vikey";
+static void reloadVikey() { HWND tray = FindWindowW(L"VikeyTray", nullptr); if (tray) SendMessageTimeoutW(tray, WM_APP + 7, 0, 0, SMTO_NORMAL, 2000, nullptr); Sleep(50); }
+static void setPref(const std::wstring& name, const std::wstring& value) {
+    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return;
+    bool seen = false; for (auto& s : _saved) if (s.name == name) seen = true;
+    if (!seen) {   // the value before the case, once
+        Saved s{name, false, 0, {}}; DWORD size = 0;
+        if (RegQueryValueExW(h, name.c_str(), nullptr, &s.type, nullptr, &size) == ERROR_SUCCESS) { s.had = true; s.data.resize(size); RegQueryValueExW(h, name.c_str(), nullptr, &s.type, s.data.data(), &size); }
+        _saved.push_back(s);
+    }
+    bool number = !value.empty() && value.find_first_not_of(L"0123456789") == std::wstring::npos;
+    if (number) { DWORD v = (DWORD)_wtoi(value.c_str()); RegSetValueExW(h, name.c_str(), 0, REG_DWORD, (const BYTE*)&v, sizeof(v)); }
+    else RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(h);
+    reloadVikey();
+}
+static void restorePrefs() {
+    if (_saved.empty()) return;
+    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return;
+    for (auto& s : _saved) { if (s.had) RegSetValueExW(h, s.name.c_str(), 0, s.type, s.data.data(), (DWORD)s.data.size()); else RegDeleteValueW(h, s.name.c_str()); }
+    RegCloseKey(h); _saved.clear();
+    reloadVikey();
+}
 static LRESULT CALLBACK testWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_SETFOCUS && _edit) { SetFocus(_edit); return 0; }
     return DefWindowProcW(h, m, w, l);
@@ -38,6 +67,9 @@ static void typeKeys(const std::wstring& s) {
                 in.ki.wVk = n == L"alt" ? VK_MENU : n == L"ctrl" ? VK_CONTROL : n == L"shift" ? VK_SHIFT : LOBYTE(VkKeyScanW(n[0]));
                 SendInput(1, &in, sizeof(INPUT)); Sleep(30); }
             else if (cmd == L"wait") Sleep(1500);
+            else if (cmd.compare(0, 4, L"set:") == 0) { size_t eq = cmd.find(L'='); setPref(cmd.substr(4, eq - 4), eq == std::wstring::npos ? L"" : cmd.substr(eq + 1)); }
+            else if (cmd == L"left") key(VK_LEFT);
+            else if (cmd == L"right") key(VK_RIGHT);
             else if (cmd == L"home") key(VK_HOME);
             else if (cmd == L"end") key(VK_END);
             else if (cmd == L"add") key(VK_ADD);
@@ -76,7 +108,7 @@ int wmain(int argc, wchar_t** argv) {
     };
     for (int i = 0; i < 10 && GetForegroundWindow() != win; i++) { toFront(); Sleep(200); }
     printf("foreground is %s, focus is %s\n", GetForegroundWindow() == win ? "the test window" : "ANOTHER window", GetFocus() == _edit ? "the edit" : "elsewhere");
-    Sleep(300);
+    Sleep(1500);   // Vikey checks a newly focused field for a password before it types into it (Site.cpp): let it look first
     int fails = 0, total = 0; std::string line;
     while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -98,13 +130,16 @@ int wmain(int argc, wchar_t** argv) {
         Sleep(100);
         typeKeys(fromUtf8(col[2]));
         for (int t = 0; t < 20; t++) { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(10); }
-        std::wstring got = editText(); std::wstring exp = fromUtf8(col[3]);
+        std::wstring got = editText(); std::wstring exp, raw = fromUtf8(col[3]);
+        for (size_t i = 0; i < raw.size(); i++) { if (raw[i] == L'\\' && i + 1 < raw.size() && raw[i + 1] == L'n') { exp += L'\n'; i++; } else exp += raw[i]; }
         // the edit control uses \r\n
         std::wstring g2; for (wchar_t ch : got) if (ch != L'\r') g2 += ch;
         bool ok = g2 == exp;
         if (!ok) fails++;
-        printf("%s %s: got \"%s\" expected \"%s\"\n", ok ? "ok  " : "FAIL", col[0].c_str(), toUtf8(g2).c_str(), toUtf8(exp).c_str());
+        auto shown = [](std::wstring s) { std::wstring o; for (wchar_t c : s) if (c == L'\n') o += L"\\n"; else o += c; return o; };
+        printf("%s %s: got \"%s\" expected \"%s\"\n", ok ? "ok  " : "FAIL", col[0].c_str(), toUtf8(shown(g2)).c_str(), toUtf8(shown(exp)).c_str());
         key(VK_ESCAPE);
+        restorePrefs();
     }
     printf("%d/%d passed\n", total - fails, total);
     DestroyWindow(win);

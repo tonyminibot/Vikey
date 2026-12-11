@@ -19,6 +19,12 @@ void onForegroundChanged();         // called by the foreground WinEvent hook
 void onSiteChanged(const std::wstring& host);   // per-site memory (Phase 3)
 std::wstring frontAppName();
 
+// The app in front, for the tray menu (MenuBarContent.swift): excluded apps (ExcludedApps.h) and auto switch per app.
+bool frontAppExcluded();
+bool autoSwitchForFrontApp();          // its own choice, else "AutoSwitchByTyping"
+void setAutoSwitchForFrontApp(bool on);
+std::wstring frontAppDisplayName();    // "Google Chrome" (the exe's description), else the exe name
+
 /// Called on the UI thread whenever the language changes (menu icon, settings window).
 void setLanguageObserver(std::function<void(int)> f);
 
