@@ -83,6 +83,8 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
     private var firstLeft = 0f             // the first column's left edge
     private var glyphSize = 0f             // text size of an emoji in the grid
     private val gridRect = RectF(); private val fieldRect = RectF(); private val backRect = RectF()
+    /** Where the grid's touches end and the category bar's begin (px): the top of the bar's icons, or the grid's end. */
+    private var gridSplit = 0f
     private val barRect = RectF(); private val abcRect = RectF(); private val delRect = RectF()
     private val catRects = ArrayList<RectF>()
     private var contentW = 0f
@@ -190,9 +192,14 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
             band = (glyphTop - (rowPitch - GLYPH) / 2 - titleTop) * d
             firstLeft = (glyphLeft - (colPitch - GLYPH) / 2) * d
             glyphSize = sizeFor(GLYPH * d)
-            // 5 rows like the system; fewer when the window is shorter (landscape): every row's middle above the category bar
-            val rows = ((H - 26.67f - 22 - titleTop - band / d) / rowPitch + 0.5f).toInt().coerceIn(1, 5)
+            // 5 rows like the system; fewer when the window is shorter (compact landscape): every row's emoji ends above
+            // the category bar's icons (their grey circle, 15 from the bar's middle), so both stay tappable
+            val iconTop = H - 26.67f - 15
+            val rowsTop = titleTop + band / d
+            var rows = 5
+            while (rows > 1 && rowsTop + (rows - 1) * rowPitch + (rowPitch + GLYPH) / 2 > iconTop) rows--
             gridRect.set(0f, titleTop * d, Wpx, titleTop * d + band + rows * rowPitch * d)
+            gridSplit = minOf(gridRect.bottom, iconTop * d)
             // columns of 5, sections side by side with a little more air between them (SystemEmojiLayout)
             var x = firstLeft
             for ((s, c) in categories.withIndex()) {
@@ -315,6 +322,7 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
 
     private fun cellAt(x: Float, y: Float): Cell? {
         if (!gridRect.contains(x, y)) return null
+        if (!searching && y >= gridSplit) return null   // the category bar's icons
         val cx = x + scrollX
         return cells.firstOrNull { it.rect.contains(cx, y) }
     }
@@ -324,8 +332,8 @@ class EmojiKeyboardView(ctx: Context) : View(ctx) {
         if (tmp.contains(x, y)) return 1
         if (fieldRect.contains(x, y)) return 2
         // the system's grid (measured) lets the last row's cells reach a few dp into the bar's box, above its icons: the
-        // bar takes touches only below the last row, so every row's whole cell picks its emoji
-        if (searching || !barRect.contains(x, y) || y < gridRect.bottom) return 0
+        // bar takes touches from its icons' top (or the grid's end, if higher), the grid above that
+        if (searching || !barRect.contains(x, y) || y < gridSplit) return 0
         if (abcRect.contains(x, y)) return 3
         if (delRect.contains(x, y)) return 4
         for ((i, r) in catRects.withIndex()) if (r.contains(x, y)) return 10 + i

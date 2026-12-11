@@ -721,8 +721,8 @@ class SuggestLM(data: ByteBuffer?, nnData: ByteBuffer?, private val networkShare
                 val tableSum = touchPages("NextWords.tsv")   // after the models: they don't wait for it
                 main.post {   // posted after the last language's: its callers are known, and told again (the strip may use the table)
                     pagesSeen += tableSum
+                    if (pass != generation) return@post   // first: a newer pass's callers are not this one's to take
                     val callers = tableWaiting; tableWaiting = emptyList()
-                    if (pass != generation) return@post
                     readyTable = true
                     callers.forEach { it() }
                 }
