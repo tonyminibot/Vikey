@@ -134,7 +134,9 @@ final class EmojiKeyboardTests: XCTestCase {
     /// 440 pt sizes and shows more columns. It used to stretch the 402→440 trend, so at 626 pt the columns were
     /// narrower than an emoji (cut in half) and the section titles moved up into the search field (Tony).
     func testWideScreensKeepTheGrid() {
+        defer { KeyboardView.portraitWidthForTests = nil }
         for w in [466, 626, 744] as [CGFloat] {
+            KeyboardView.portraitWidthForTests = w   // that device's key sizes (the Duo's from 600 pt) and heights
             let (vc, _) = make(width: w)
             vc.keyboard(sender, didTap: .emoji)
             render(vc, "browse_\(Int(w))")
