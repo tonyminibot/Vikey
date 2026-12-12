@@ -93,6 +93,33 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Tests.** `Linux/check.sh` now also runs `emoji_usage_test` (the iOS golden lists: the same picks give Apple's lists) and `prefs_test` (the settings file, excluded apps, auto switch per app). Live typing in the Ubuntu 24.04 VM (GNOME Wayland) from the installed package: 68/70. The two that fail also fail on main (41/49 there): `telex_basic`, the first case, gets the runner's own start-up keys because the test window doesn't have the keyboard focus yet, and `restore_then_home_moves` (Home right after a restored word) types the letter at the end.
 
+## 73. Windows catches up with the Mac (second parity pass)
+
+**Status:** Agreed (built 2026-12-10), not in a Windows release yet.
+
+**Asked by Tony** (2026-12-10): "let's port all the features and changes/improvements from the iOS/macOS to the other platform. always use the iOS/macOS as the base for other platform (excluding platform specific stuff)". The Mac app at this point is the base: every change since D44 (1.0.26) that isn't Mac-only.
+
+**Ported (Windows)**
+
+- **Main window with tabs** (Mac 1.0.30): Chung, Tự chuyển, Gõ tiếng Việt, Emoji, Loại trừ, with the Mac's icons, rows, copy, order and defaults. The window fits each tab and opens on the last tab. It keeps its top edge, unless a taller tab would go past the bottom of the screen: then it moves up. A tab taller than the screen stops at its edge and scrolls (#51).
+- **Teencode row** ("Chính tả teencode", D53, on by default). Until now the Windows core never read the setting, so teencode was always on.
+- **Excluded apps** (Mac 1.0.29/1.0.30). In the listed apps, Vikey leaves every key alone: no Telex, no auto switch, no Backspace undo, no emoji hotkey, and no language memory. The switch hotkey still works. Apps are matched by exe name. The list starts with the Windows remote-desktop clients: Remote Desktop Connection, the Remote Desktop client and Windows App sessions, TeamViewer, AnyDesk, RustDesk, Parsec, VNC viewers, Citrix Workspace, VMware Horizon, Moonlight. The tab shows only installed apps, with one "Thêm ứng dụng" menu (apps with a window open, then "Chọn ứng dụng khác…") and "Mặc định".
+- **Auto switch per app in the tray menu** (Mac 1.0.29): "Tự chuyển ở <app>" for the app in front, or "<app>: đã loại trừ". A choice equal to the global setting isn't stored. Clicking the tray icon no longer makes the taskbar the app in front.
+- **Typing log** (#154): recording each word's keys is off by default, with the Mac's note. The window reads only the last 300 events, on a background thread: on Windows the thread that draws the windows also runs the keyboard hook.
+- **Frequently Used emoji ranked like Apple's** (D68), the same rule as the Mac panel. The old fading scores start the list once.
+- **Hotkeys** (Mac #59): holding the emoji hotkey opens or closes the picker once. The switch hotkey can't take the emoji picker's keys while the picker is on, and the emoji hotkey can't take the switch hotkey's keys, the default Alt+Z included. An emoji hotkey saved before these rules is cleared at launch.
+- **Less work per key** (Mac 1.0.31): the per-app and per-site language table is written to the registry after the key, not inside the keyboard hook.
+- **Typing** already in the shared engine and the Windows core: D48, D49, D50, D51, D52, D53, D56, D57, D58, D60, D61, D62, D69 and the literal restore of 1.0.32 (dessert, currentState). Each now has Windows live cases, most of them the Mac's.
+
+**Not ported (Mac-only)**
+
+- Sparkle (Windows has its own updater), the ⌘, shortcut (no app menu on Windows), custom keyboard layouts (#130, macOS layout API; Windows reads the layout's language id and has no such bug), Dvorak/AZERTY hotkeys (the macOS layout-compat path), turning the event tap back on (macOS turns a slow tap off; Windows gives no such event), asking the window server once per key, and the SwiftUI window-size fixes.
+- The emoji caret redrawing only itself (Mac 1.0.31): the Windows picker draws a frame with Direct2D twice a second, a small cost.
+
+**Verified.** Windows 11 ARM64 VM: live typing test 78/78 (the 33 cases before and 45 new: Enter, Backspace, arrows, teencode on and off, Simple Telex, excluded apps, auto switch per app). Emoji ranking test 9/9 (`Windows/Tests/emoji_usage_test.cpp`: the same lists as Apple's code for the same picks; `check.ps1` runs it). No engine change: `Tools/autoswitch/check.sh` passes before and after. Every new screen checked by hand: the five tabs, the excluded apps menu, file picker and a long scrolled list, the tray menu, the typing log window.
+
+---
+
 ## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
 
 **Status:** Agreed (2026-12-02): built in 1.0.6 (70), hardened in 1.0.6 (71). Tony: "Cant you so something to collect the original error to fix the root cause?", then "I will install the version with launch log so I can give you the debug log when more future show up".
