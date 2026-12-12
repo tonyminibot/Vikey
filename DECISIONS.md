@@ -91,7 +91,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Not ported (Mac-only):** Sparkle and installing updates, per-website memory (both approved as non-gaps in D46); the Mac's per-key front app and Spotlight lookups, ⌘, and the macOS 14/15 window sizing fixes; custom keyboard layouts (#130: Linux reads the character the layout types, not a key position, so the Mac's layout-language guess has no Linux twin); iPhone-only decisions (D59, D63-D67, D70, D71). D49-D52, D57, D58, D60, D61, D62 and D69 were already in the shared engine or the Linux core; they get live cases here.
 
-**Tests.** `Linux/check.sh` now also runs `emoji_usage_test` (the iOS golden lists: the same picks give Apple's lists) and `prefs_test` (the settings file, excluded apps, auto switch per app). Live typing in the Ubuntu 24.04 VM (GNOME Wayland) from the installed package: LIVE_RESULT.
+**Tests.** `Linux/check.sh` now also runs `emoji_usage_test` (the iOS golden lists: the same picks give Apple's lists) and `prefs_test` (the settings file, excluded apps, auto switch per app). Live typing in the Ubuntu 24.04 VM (GNOME Wayland) from the installed package: 68/70. The two that fail also fail on main (41/49 there): `telex_basic`, the first case, gets the runner's own start-up keys because the test window doesn't have the keyboard focus yet, and `restore_then_home_moves` (Home right after a restored word) types the letter at the end.
 
 ## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
 

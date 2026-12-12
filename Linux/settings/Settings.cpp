@@ -276,8 +276,12 @@ static void fillAddMenu(GtkWidget* listBox) {
         GtkWidget* l = gtk_label_new(o.name.c_str()); gtk_label_set_xalign(GTK_LABEL(l), 0); gtk_widget_set_tooltip_text(l, o.cls.c_str());
         g_object_set_data_full(G_OBJECT(l), "cls", g_strdup(o.cls.c_str()), g_free); gtk_list_box_append(GTK_LIST_BOX(listBox), l);
     }
-    if (gtk_widget_get_first_child(listBox)) { GtkWidget* sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL); gtk_list_box_append(GTK_LIST_BOX(listBox), sep); gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(gtk_widget_get_parent(sep)), FALSE); gtk_list_box_row_set_selectable(GTK_LIST_BOX_ROW(gtk_widget_get_parent(sep)), FALSE); }
+    bool any = gtk_widget_get_first_child(listBox) != nullptr;
     GtkWidget* other = gtk_label_new("Chọn ứng dụng khác…"); gtk_label_set_xalign(GTK_LABEL(other), 0); gtk_list_box_append(GTK_LIST_BOX(listBox), other);
+    if (any) {   // set apart by the row's header (a separator row of its own filled the whole row with grey)
+        GtkWidget* sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL); gtk_widget_set_margin_top(sep, 4); gtk_widget_set_margin_bottom(sep, 4);
+        gtk_list_box_row_set_header(GTK_LIST_BOX_ROW(gtk_widget_get_parent(other)), sep);
+    }
 }
 static void onAddRow(GtkListBox*, GtkListBoxRow* row, gpointer) {
     GtkWidget* child = gtk_list_box_row_get_child(row); const char* cls = (const char*)g_object_get_data(G_OBJECT(child), "cls");
@@ -403,6 +407,9 @@ void buildMain(GtkApplication* app) {
     gtk_box_append(GTK_BOX(root), head);
     // the tabs: icon over title, like the Mac's tab bar
     GtkWidget* stack = adw_view_stack_new(); adw_view_stack_set_vhomogeneous(ADW_VIEW_STACK(stack), FALSE);
+    // not homogeneous in width either: measured from another tab, the Loại trừ description (a wrapping label) asked for
+    // its whole text on one line and the window grew to the screen's width (libadwaita 1.5)
+    adw_view_stack_set_hhomogeneous(ADW_VIEW_STACK(stack), FALSE);
     GtkWidget* pages[] = {generalTab(), autoTab(), vietTab(), emojiTab(), excludedTab()};
     for (int i = 0; i < 5; i++) {
         for (auto f : {gtk_widget_set_margin_start, gtk_widget_set_margin_end}) f(pages[i], 20);
@@ -410,7 +417,7 @@ void buildMain(GtkApplication* app) {
         adw_view_stack_add_titled_with_icon(ADW_VIEW_STACK(stack), pages[i], kTabs[i].id, kTabs[i].title, kTabs[i].icon);
     }
     GtkWidget* sw = adw_view_switcher_new(); adw_view_switcher_set_stack(ADW_VIEW_SWITCHER(sw), ADW_VIEW_STACK(stack)); adw_view_switcher_set_policy(ADW_VIEW_SWITCHER(sw), ADW_VIEW_SWITCHER_POLICY_NARROW);
-    gtk_widget_set_halign(sw, GTK_ALIGN_CENTER); gtk_widget_set_margin_top(sw, 8); gtk_widget_set_margin_bottom(sw, 4); gtk_box_append(GTK_BOX(root), sw);
+    gtk_widget_set_halign(sw, GTK_ALIGN_CENTER); for (auto f : {gtk_widget_set_margin_start, gtk_widget_set_margin_end}) f(sw, 12); gtk_widget_set_margin_top(sw, 8); gtk_widget_set_margin_bottom(sw, 4); gtk_box_append(GTK_BOX(root), sw);
     // taller than the screen (a long list of excluded apps): the window stops short of its edge and the tab scrolls
     GtkWidget* sc = gtk_scrolled_window_new(); gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sc), TRUE); gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sc), std::max(300, screenH - 260));
@@ -426,7 +433,10 @@ void buildMain(GtkApplication* app) {
     _mainTick = g_timeout_add_seconds(2, [](gpointer) -> gboolean { if (!_mainWin) return G_SOURCE_REMOVE; refreshSetup(); return G_SOURCE_CONTINUE; }, nullptr);
     g_signal_connect(win, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer) { _mainWin = nullptr; if (_mainTick) { g_source_remove(_mainTick); _mainTick = 0; } }), nullptr);
     GFileMonitor* mon = g_file_monitor_file(g_file_new_for_path(prefs::settingsPath().c_str()), G_FILE_MONITOR_WATCH_MOVES, nullptr, nullptr); if (mon) g_signal_connect(mon, "changed", G_CALLBACK(onSettingsFile), nullptr);
-    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), root); adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), tv);
+    // the window keeps the Mac's width on every tab: the labels wrap and a tab grows down instead
+    GtkWidget* clamp = adw_clamp_new(); adw_clamp_set_maximum_size(ADW_CLAMP(clamp), 480); adw_clamp_set_tightening_threshold(ADW_CLAMP(clamp), 480);
+    adw_clamp_set_child(ADW_CLAMP(clamp), root);
+    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), clamp); adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), tv);
     gtk_window_present(GTK_WINDOW(win));
 }
 
