@@ -71,6 +71,28 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Details:** `Android/PLAN.md`.
 
+## 74. Linux catches up with the Mac (second parity pass)
+
+**Status:** Built 2026-12-10, not in a release yet. Asked by Tony (2026-12-10): "let's port all the features and changes/improvements from the iOS/macOS to the other platform. always use the iOS/macOS as the base for other platform (excluding platform specific stuff)". The base is the Mac app at 1.0.34 plus #154; the first pass (D45) stopped at 1.0.26.
+
+**Ported**
+
+- **Main window tabs** (Mac 1.0.30): Chung, Tự chuyển, Gõ tiếng Việt, Emoji, Loại trừ, with the Mac's rows, copy, order and defaults. The window fits the tab shown, reopens on the last one and scrolls only when a tab is taller than the screen.
+- **Excluded apps** (Mac 1.0.29-1.0.30): in the apps listed, every key goes to the app as typed (no Telex, no auto switch, no pre-edit, no emoji hotkey, no language memory); the switch hotkey still works. The list starts with Linux remote desktop clients (Remmina, TeamViewer, AnyDesk, RustDesk, VNC viewers, FreeRDP, Parsec, Moonlight, Citrix, Horizon, NoMachine, X2Go...). The tab shows only apps installed here (a `.desktop` entry for the app), one row per app; one "Thêm ứng dụng" button lists the apps open now, then "Chọn ứng dụng khác…" (every installed app, with search); "Mặc định" puts the list back.
+- **Auto switch per app** (Mac 1.0.29): the panel menu has "Tự chuyển ở <app>", or "<app>: đã loại trừ" in an excluded app. A choice equal to the setting for every app isn't kept.
+- **Gửi góp ý…** in the panel menu (Mac 1.0.25; Linux had only the window's row).
+- **Teencode setting** (D53): a "Chính tả teencode" row under Gõ tiếng Việt; the engine reads it (it was always on).
+- **Typing log key recording off by default** (#154): also the Mac's caption, and the log window's "Làm mới" and the question before "Xoá log…". The window reads only the end of the log.
+- **Frequently Used emoji ranked like Apple's** (D68): the Mac/iOS rule in `Linux/settings/EmojiUsage.h`; the old fading scores start the new list once, in the same order.
+- **Hotkey rules** (Mac, #59): the emoji hotkey needs Ctrl, Alt or Super (Shift+E would take every capital E); the two hotkeys never share keys, the default Alt+Z included (Linux compared with the default's old high bits and missed it); turning the picker on clears a collision left from before; a saved emoji hotkey that breaks these rules is cleared at start. Holding the emoji hotkey opens the picker once.
+- **Live cases** for the Mac's decisions since 1.0.26 (D48-D53, D56-D58, D60-D62, D69, letters kept on a restore), excluded apps and auto switch per app. The runner takes the shared cases' Windows key names ({down:alt}, {num1}, {home}), a setting per case and the language a case must end in.
+
+**What Linux can't do: excluded apps and auto switch per app in Wayland-only apps.** These follow the app in front, and Linux tells Vikey which app that is only for X11 windows: every app in an X11 session, XWayland apps on Wayland (the same limit per-app memory has, D45). On GNOME Wayland, GNOME Shell passes the text fields of every Wayland app to IBus through one input context of its own ("gnome-shell"), so an input method can't tell them apart. An app Vikey can't name is never excluded, follows the setting for every app, and the panel shows no per-app item for it. Most remote desktop clients on Linux run on X11/XWayland (TeamViewer, AnyDesk, VNC viewers, FreeRDP, Citrix, Horizon); Remmina and GNOME Connections run on Wayland by default, where only an X11 session (or `GDK_BACKEND=x11`) lets them be excluded.
+
+**Not ported (Mac-only):** Sparkle and installing updates, per-website memory (both approved as non-gaps in D46); the Mac's per-key front app and Spotlight lookups, ⌘, and the macOS 14/15 window sizing fixes; custom keyboard layouts (#130: Linux reads the character the layout types, not a key position, so the Mac's layout-language guess has no Linux twin); iPhone-only decisions (D59, D63-D67, D70, D71). D49-D52, D57, D58, D60, D61, D62 and D69 were already in the shared engine or the Linux core; they get live cases here.
+
+**Tests.** `Linux/check.sh` now also runs `emoji_usage_test` (the iOS golden lists: the same picks give Apple's lists) and `prefs_test` (the settings file, excluded apps, auto switch per app). Live typing in the Ubuntu 24.04 VM (GNOME Wayland) from the installed package: 68/70. The two that fail also fail on main (41/49 there): `telex_basic`, the first case, gets the runner's own start-up keys because the test window doesn't have the keyboard focus yet, and `restore_then_home_moves` (Home right after a restored word) types the letter at the end.
+
 ## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
 
 **Status:** Agreed (2026-12-02): built in 1.0.6 (70), hardened in 1.0.6 (71). Tony: "Cant you so something to collect the original error to fix the root cause?", then "I will install the version with launch log so I can give you the debug log when more future show up".
