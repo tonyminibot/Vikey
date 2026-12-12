@@ -42,8 +42,10 @@ static bool setPref(const std::wstring& name, const std::wstring& value) {
     return w == ERROR_SUCCESS && reloadVikey();
 }
 // false when a setting couldn't be put back: its backup stays, so a later case can't take the changed value as the original
+static bool _reloadPending = false;   // Vikey hasn't re-read the settings put back: retried before the next case types
+static bool retryReload() { if (_reloadPending) _reloadPending = !reloadVikey(); return !_reloadPending; }
 static bool restorePrefs() {
-    if (_saved.empty()) return true;
+    if (_saved.empty()) return retryReload();
     HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return false;
     std::vector<Saved> left;
     for (auto& s : _saved) {
@@ -51,7 +53,8 @@ static bool restorePrefs() {
         if (r != ERROR_SUCCESS && !(!s.had && r == ERROR_FILE_NOT_FOUND)) left.push_back(s);
     }
     RegCloseKey(h); _saved.swap(left);
-    bool reloaded = reloadVikey();
+    _reloadPending = true;
+    bool reloaded = retryReload();
     return _saved.empty() && reloaded;
 }
 static LRESULT CALLBACK testWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -148,6 +151,7 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageTimeoutW(tray, WM_APP + 2, want, 0, SMTO_NORMAL, 2000, nullptr);
         Sleep(100);
         _setupFailed = false; _held.clear();
+        if (!retryReload()) { cleanupFails++; printf("FAIL %s: Vikey didn't re-read the settings put back after the last case\n", col[0].c_str()); }
         typeKeys(fromUtf8(col[2]));
         for (int t = 0; t < 20; t++) { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(10); }
         std::wstring got = editText(); std::wstring exp, raw = fromUtf8(col[3]);
