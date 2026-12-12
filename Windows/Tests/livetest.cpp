@@ -41,12 +41,18 @@ static bool setPref(const std::wstring& name, const std::wstring& value) {
     RegCloseKey(h);
     return w == ERROR_SUCCESS && reloadVikey();
 }
-static void restorePrefs() {
-    if (_saved.empty()) return;
-    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return;
-    for (auto& s : _saved) { if (s.had) RegSetValueExW(h, s.name.c_str(), 0, s.type, s.data.data(), (DWORD)s.data.size()); else RegDeleteValueW(h, s.name.c_str()); }
-    RegCloseKey(h); _saved.clear();
-    reloadVikey();
+// false when a setting couldn't be put back: its backup stays, so a later case can't take the changed value as the original
+static bool restorePrefs() {
+    if (_saved.empty()) return true;
+    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return false;
+    std::vector<Saved> left;
+    for (auto& s : _saved) {
+        LONG r = s.had ? RegSetValueExW(h, s.name.c_str(), 0, s.type, s.data.data(), (DWORD)s.data.size()) : RegDeleteValueW(h, s.name.c_str());
+        if (r != ERROR_SUCCESS && !(!s.had && r == ERROR_FILE_NOT_FOUND)) left.push_back(s);
+    }
+    RegCloseKey(h); _saved.swap(left);
+    bool reloaded = reloadVikey();
+    return _saved.empty() && reloaded;
 }
 static LRESULT CALLBACK testWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_SETFOCUS && _edit) { SetFocus(_edit); return 0; }
@@ -122,7 +128,7 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 0; i < 10 && GetForegroundWindow() != win; i++) { toFront(); Sleep(200); }
     printf("foreground is %s, focus is %s\n", GetForegroundWindow() == win ? "the test window" : "ANOTHER window", GetFocus() == _edit ? "the edit" : "elsewhere");
     Sleep(1500);   // Vikey checks a newly focused field for a password before it types into it (Site.cpp): let it look first
-    int fails = 0, total = 0; std::string line;
+    int fails = 0, cleanupFails = 0, total = 0; std::string line;
     while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#') continue;
         std::vector<std::string> col; std::stringstream ss(line); std::string c; while (std::getline(ss, c, '\t')) col.push_back(c);
@@ -154,9 +160,10 @@ int wmain(int argc, wchar_t** argv) {
         if (_setupFailed) printf("FAIL %s: setup failed: Vikey didn't take a {set:} setting\n", col[0].c_str());
         else printf("%s %s: got \"%s\" expected \"%s\"\n", ok ? "ok  " : "FAIL", col[0].c_str(), toUtf8(shown(g2)).c_str(), toUtf8(shown(exp)).c_str());
         key(VK_ESCAPE);
-        restorePrefs();
+        if (!restorePrefs()) { cleanupFails++; printf("FAIL %s: a {set:} setting couldn't be put back\n", col[0].c_str()); }
     }
     printf("%d/%d passed\n", total - fails, total);
+    if (cleanupFails) printf("%d case(s) couldn't put a setting back\n", cleanupFails);
     DestroyWindow(win);
-    return fails;
+    return fails + cleanupFails;
 }
