@@ -35,10 +35,11 @@ static bool setPref(const std::wstring& name, const std::wstring& value) {
         _saved.push_back(s);
     }
     bool number = !value.empty() && value.find_first_not_of(L"0123456789") == std::wstring::npos;
-    if (number) { DWORD v = (DWORD)_wtoi(value.c_str()); RegSetValueExW(h, name.c_str(), 0, REG_DWORD, (const BYTE*)&v, sizeof(v)); }
-    else RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+    LONG w;
+    if (number) { DWORD v = (DWORD)_wtoi(value.c_str()); w = RegSetValueExW(h, name.c_str(), 0, REG_DWORD, (const BYTE*)&v, sizeof(v)); }
+    else w = RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
     RegCloseKey(h);
-    return reloadVikey();
+    return w == ERROR_SUCCESS && reloadVikey();
 }
 static void restorePrefs() {
     if (_saved.empty()) return;
@@ -60,6 +61,11 @@ static void key(WORD vk, bool shift = false) {
     SendInput(n, in, sizeof(INPUT));
     for (int t = 0; t < 3; t++) { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(5); }
 }
+static std::vector<WORD> _held;   // keys the case holds down ({down:...}): let go when a {set:} stops it early
+static void releaseHeld() {
+    for (WORD vk : _held) { INPUT in = {}; in.type = INPUT_KEYBOARD; in.ki.wVk = vk; in.ki.dwFlags = KEYEVENTF_KEYUP; SendInput(1, &in, sizeof(INPUT)); }
+    _held.clear();
+}
 static void typeKeys(const std::wstring& s) {
     for (size_t i = 0; i < s.size(); i++) {
         wchar_t c = s[i];
@@ -70,9 +76,11 @@ static void typeKeys(const std::wstring& s) {
                 bool up = cmd[0] == L'u'; std::wstring n = cmd.substr(up ? 3 : 5);
                 INPUT in = {}; in.type = INPUT_KEYBOARD; in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
                 in.ki.wVk = n == L"alt" ? VK_MENU : n == L"ctrl" ? VK_CONTROL : n == L"shift" ? VK_SHIFT : LOBYTE(VkKeyScanW(n[0]));
+                if (!up) _held.push_back(in.ki.wVk);
+                else for (size_t j = 0; j < _held.size(); j++) if (_held[j] == in.ki.wVk) { _held.erase(_held.begin() + j); break; }
                 SendInput(1, &in, sizeof(INPUT)); Sleep(30); }
             else if (cmd == L"wait") Sleep(1500);
-            else if (cmd.compare(0, 4, L"set:") == 0) { size_t eq = cmd.find(L'='); if (!setPref(cmd.substr(4, eq - 4), eq == std::wstring::npos ? L"" : cmd.substr(eq + 1))) { _setupFailed = true; return; } }
+            else if (cmd.compare(0, 4, L"set:") == 0) { size_t eq = cmd.find(L'='); if (!setPref(cmd.substr(4, eq - 4), eq == std::wstring::npos ? L"" : cmd.substr(eq + 1))) { _setupFailed = true; releaseHeld(); return; } }
             else if (cmd == L"left") key(VK_LEFT);
             else if (cmd == L"right") key(VK_RIGHT);
             else if (cmd == L"home") key(VK_HOME);
@@ -133,7 +141,7 @@ int wmain(int argc, wchar_t** argv) {
         // fresh session, so the first word of the case counts as a whole word (Esc alone would not)
         SendMessageTimeoutW(tray, WM_APP + 2, want, 0, SMTO_NORMAL, 2000, nullptr);
         Sleep(100);
-        _setupFailed = false;
+        _setupFailed = false; _held.clear();
         typeKeys(fromUtf8(col[2]));
         for (int t = 0; t < 20; t++) { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(10); }
         std::wstring got = editText(); std::wstring exp, raw = fromUtf8(col[3]);
