@@ -101,7 +101,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Ported (Windows)**
 
-- **Main window with tabs** (Mac 1.0.30): Chung, Tự chuyển, Gõ tiếng Việt, Emoji, Loại trừ, with the Mac's icons, rows, copy, order and defaults. The window fits each tab, keeps its top edge, and opens on the last tab. A tab taller than the screen stops at its edge and scrolls (#51).
+- **Main window with tabs** (Mac 1.0.30): Chung, Tự chuyển, Gõ tiếng Việt, Emoji, Loại trừ, with the Mac's icons, rows, copy, order and defaults. The window fits each tab and opens on the last tab. It keeps its top edge, unless a taller tab would go past the bottom of the screen: then it moves up. A tab taller than the screen stops at its edge and scrolls (#51).
 - **Teencode row** ("Chính tả teencode", D53, on by default). Until now the Windows core never read the setting, so teencode was always on.
 - **Excluded apps** (Mac 1.0.29/1.0.30). In the listed apps, Vikey leaves every key alone: no Telex, no auto switch, no Backspace undo, no emoji hotkey, and no language memory. The switch hotkey still works. Apps are matched by exe name. The list starts with the Windows remote-desktop clients: Remote Desktop Connection, the Remote Desktop client and Windows App sessions, TeamViewer, AnyDesk, RustDesk, Parsec, VNC viewers, Citrix Workspace, VMware Horizon, Moonlight. The tab shows only installed apps, with one "Thêm ứng dụng" menu (apps with a window open, then "Chọn ứng dụng khác…") and "Mặc định".
 - **Auto switch per app in the tray menu** (Mac 1.0.29): "Tự chuyển ở <app>" for the app in front, or "<app>: đã loại trừ". A choice equal to the global setting isn't stored. Clicking the tray icon no longer makes the taskbar the app in front.

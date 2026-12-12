@@ -121,7 +121,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case updater::WM_UPDATER: updater::onEvent(wp); return 0;
     case WM_VIKEY_SETLANG: core::setLanguageQuiet((int)wp); return 1;
     case WM_VIKEY_RELOAD: core::reloadSettings(); return 1;
-    case WM_VIKEY_EMOJI: emoji::toggle(); return 0;
+    case WM_VIKEY_EMOJI: if (emoji::isOpen() || !core::excludedAppInFront()) emoji::toggle(); return 0;   // an excluded app came to the front meanwhile: no picker there
     case WM_TIMER: if (wp == TIMER_FLUSH) core::flushTypingLog(); return 0;
     case site::WM_SITE: { HWND w; std::wstring host = site::lastHost(&w); if (w == GetForegroundWindow()) core::onSiteChanged(host); return 0; }
     case WM_SETTINGCHANGE: {

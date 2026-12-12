@@ -20,9 +20,14 @@ static HWND _edit;
 struct Saved { std::wstring name; bool had; DWORD type; std::vector<BYTE> data; };
 static std::vector<Saved> _saved;
 static const wchar_t* ROOT = L"Software\\Vikey";
-static void reloadVikey() { HWND tray = FindWindowW(L"VikeyTray", nullptr); if (tray) SendMessageTimeoutW(tray, WM_APP + 7, 0, 0, SMTO_NORMAL, 2000, nullptr); Sleep(50); }
-static void setPref(const std::wstring& name, const std::wstring& value) {
-    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return;
+static bool _setupFailed = false;   // a {set:} Vikey didn't take: the case fails without typing the rest of its keys
+static bool reloadVikey() {
+    HWND tray = FindWindowW(L"VikeyTray", nullptr);
+    bool ok = tray && SendMessageTimeoutW(tray, WM_APP + 7, 0, 0, SMTO_NORMAL, 2000, nullptr) != 0;
+    Sleep(50); return ok;
+}
+static bool setPref(const std::wstring& name, const std::wstring& value) {
+    HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return false;
     bool seen = false; for (auto& s : _saved) if (!_wcsicmp(s.name.c_str(), name.c_str())) seen = true;   // value names ignore case, as the registry does
     if (!seen) {   // the value before the case, once
         Saved s{name, false, 0, {}}; DWORD size = 0;
@@ -33,7 +38,7 @@ static void setPref(const std::wstring& name, const std::wstring& value) {
     if (number) { DWORD v = (DWORD)_wtoi(value.c_str()); RegSetValueExW(h, name.c_str(), 0, REG_DWORD, (const BYTE*)&v, sizeof(v)); }
     else RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
     RegCloseKey(h);
-    reloadVikey();
+    return reloadVikey();
 }
 static void restorePrefs() {
     if (_saved.empty()) return;
@@ -67,7 +72,7 @@ static void typeKeys(const std::wstring& s) {
                 in.ki.wVk = n == L"alt" ? VK_MENU : n == L"ctrl" ? VK_CONTROL : n == L"shift" ? VK_SHIFT : LOBYTE(VkKeyScanW(n[0]));
                 SendInput(1, &in, sizeof(INPUT)); Sleep(30); }
             else if (cmd == L"wait") Sleep(1500);
-            else if (cmd.compare(0, 4, L"set:") == 0) { size_t eq = cmd.find(L'='); setPref(cmd.substr(4, eq - 4), eq == std::wstring::npos ? L"" : cmd.substr(eq + 1)); }
+            else if (cmd.compare(0, 4, L"set:") == 0) { size_t eq = cmd.find(L'='); if (!setPref(cmd.substr(4, eq - 4), eq == std::wstring::npos ? L"" : cmd.substr(eq + 1))) { _setupFailed = true; return; } }
             else if (cmd == L"left") key(VK_LEFT);
             else if (cmd == L"right") key(VK_RIGHT);
             else if (cmd == L"home") key(VK_HOME);
@@ -128,16 +133,18 @@ int wmain(int argc, wchar_t** argv) {
         // fresh session, so the first word of the case counts as a whole word (Esc alone would not)
         SendMessageTimeoutW(tray, WM_APP + 2, want, 0, SMTO_NORMAL, 2000, nullptr);
         Sleep(100);
+        _setupFailed = false;
         typeKeys(fromUtf8(col[2]));
         for (int t = 0; t < 20; t++) { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(10); }
         std::wstring got = editText(); std::wstring exp, raw = fromUtf8(col[3]);
         for (size_t i = 0; i < raw.size(); i++) { if (raw[i] == L'\\' && i + 1 < raw.size() && raw[i + 1] == L'n') { exp += L'\n'; i++; } else exp += raw[i]; }
         // the edit control uses \r\n
         std::wstring g2; for (wchar_t ch : got) if (ch != L'\r') g2 += ch;
-        bool ok = g2 == exp;
+        bool ok = !_setupFailed && g2 == exp;
         if (!ok) fails++;
         auto shown = [](std::wstring s) { std::wstring o; for (wchar_t c : s) if (c == L'\n') o += L"\\n"; else o += c; return o; };
-        printf("%s %s: got \"%s\" expected \"%s\"\n", ok ? "ok  " : "FAIL", col[0].c_str(), toUtf8(shown(g2)).c_str(), toUtf8(shown(exp)).c_str());
+        if (_setupFailed) printf("FAIL %s: setup failed: Vikey didn't take a {set:} setting\n", col[0].c_str());
+        else printf("%s %s: got \"%s\" expected \"%s\"\n", ok ? "ok  " : "FAIL", col[0].c_str(), toUtf8(shown(g2)).c_str(), toUtf8(shown(exp)).c_str());
         key(VK_ESCAPE);
         restorePrefs();
     }

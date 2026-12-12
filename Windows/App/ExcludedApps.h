@@ -31,11 +31,13 @@ std::vector<std::wstring> exeNames();
 std::wstring installedPath(const std::wstring& entry);
 /// Forget what installedPath found (the settings window looks again each time the tab opens).
 void refreshInstalled();
-/// The app's name as Windows shows it (the exe's FileDescription), else the exe name without ".exe".
+/// The app's name as Windows shows it (the exe's FileDescription), else the exe name without ".exe". Reads the exe:
+/// never on the hook thread.
 std::wstring displayName(const std::wstring& path);
 
 struct RunningApp { std::wstring path, name; };
-/// Apps with a window open now (not Vikey, not ones already listed), sorted by name: "Thêm ứng dụng".
+/// Apps with a window open now (not Vikey, not ones already listed), sorted by name: "Thêm ứng dụng". Reads their
+/// names (displayName): never on the hook thread.
 std::vector<RunningApp> runningApps();
 
 }} // namespace

@@ -644,8 +644,19 @@ static std::vector<std::wstring> pickApps(HWND owner) {
     return out;
 }
 static void excludedChanged() { core::reloadSettings(); lookForInstalled(false); buildMain(); }
-static void showAddMenu(HWND button) {
-    auto apps = excluded::runningApps();
+// "Thêm ứng dụng": the apps with a window open are found on a worker (their names come from the exes' version info,
+// on disk), then the menu opens.
+static const UINT WM_RUNNINGAPPS = WM_APP + 32;   // lParam = new std::vector<excluded::RunningApp>
+static bool _addMenuPending = false;
+static void findRunningApps() {
+    if (_addMenuPending) return;
+    _addMenuPending = true; HWND win = _win;
+    std::thread([win] {
+        auto* apps = new std::vector<excluded::RunningApp>(excluded::runningApps());
+        if (!PostMessageW(win, WM_RUNNINGAPPS, 0, (LPARAM)apps)) delete apps;   // the window closed meanwhile
+    }).detach();
+}
+static void showAddMenu(HWND button, const std::vector<excluded::RunningApp>& apps) {
     HMENU m = CreatePopupMenu();
     for (size_t i = 0; i < apps.size(); i++) { std::wstring t; for (wchar_t c : apps[i].name) { t += c; if (c == L'&') t += L'&'; } AppendMenuW(m, MF_STRING, 1000 + i, t.c_str()); }
     if (!apps.empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -690,7 +701,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case C_LOGIN: prefs::setLaunchAtLogin(toggleOn(c)); setToggle(c, prefs::launchAtLogin()); break;
         case C_UPDATE: prefs::setInt(L"AutoUpdate", toggleOn(c)); break;
         case C_FEEDBACK: ShellExecuteW(nullptr, L"open", L"https://vikey.app/feedback?platform=windows&v=" VIKEY_VERSION_W, nullptr, nullptr, SW_SHOWNORMAL); break;
-        case C_EXCL_ADD: showAddMenu(c); break;
+        case C_EXCL_ADD: findRunningApps(); break;
         case C_EXCL_DEFAULTS: excluded::resetToDefaults(); excludedChanged(); break;
         }
         return 0; }
@@ -702,6 +713,10 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         scrollTo(s); return 0; }
     case WM_MOUSEWHEEL: scrollTo(_scroll - GET_WHEEL_DELTA_WPARAM(wp) * 60 / WHEEL_DELTA); return 0;
     case WM_REBUILD: buildMain(); return 0;
+    case WM_RUNNINGAPPS: {
+        auto* apps = (std::vector<excluded::RunningApp>*)lp; _addMenuPending = false;
+        if (_tab == 4 && _ctl.count(C_EXCL_ADD)) showAddMenu(_ctl[C_EXCL_ADD], *apps);
+        delete apps; return 0; }
     case WM_EXCLAPPS: {
         auto* apps = (std::vector<ExclApp>*)lp;
         if ((unsigned)wp == _exclGeneration) { freeExclApps(_exclApps); _exclApps.swap(*apps); if (_tab == 4) buildMain(); }
@@ -709,7 +724,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:
         if (_tooltip) DestroyWindow(_tooltip);
-        _win = nullptr; _seg = nullptr; _hint = nullptr; _tabs = nullptr; _exclNote = nullptr; _tooltip = nullptr; _scroll = 0;
+        _win = nullptr; _seg = nullptr; _hint = nullptr; _tabs = nullptr; _exclNote = nullptr; _tooltip = nullptr; _scroll = 0; _addMenuPending = false;
         _ctl.clear(); _groups.clear(); _titles.clear(); _seps.clear(); _exclIcons.clear(); _exclShown.clear(); _tipTexts.clear(); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);

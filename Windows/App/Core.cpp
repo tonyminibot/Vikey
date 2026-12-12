@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <ctime>
 #include <mutex>
+#include <thread>
 #include <map>
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "winmm.lib")
@@ -78,6 +79,13 @@ static std::wstring lowerCase(std::wstring s) { std::transform(s.begin(), s.end(
 static void UpdateFrontExcluded() {
     std::wstring f = lowerCase(_frontApp);
     _frontExcluded = std::find(_excludedApps.begin(), _excludedApps.end(), f) != _excludedApps.end();
+}
+/// The keys go to an excluded app: not when one of Vikey's own windows is in front (the Guide's practice fields), which
+/// keeps the app before it as the context.
+bool excludedAppInFront() {
+    if (!_frontExcluded) return false;
+    DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid != GetCurrentProcessId();
 }
 
 // ---- Auto switch per app ----------------------------------------------------------------------------
@@ -254,6 +262,15 @@ static bool keepsContext(HWND w) {
     DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
     return pid == GetCurrentProcessId() || (w && isTaskbar(w));
 }
+// The tray menu's name for an app: read from its exe's version info on a worker when the app comes to the front (the
+// exe can be on a slow network share, and this thread runs the hooks). Until it's read, the menu shows the exe name.
+static std::mutex _namesMutex;
+static std::map<std::wstring, std::wstring> _names;   // exe path -> name; "" while it's being read
+static void readDisplayName(const std::wstring& path) {
+    if (path.empty()) return;
+    { std::lock_guard<std::mutex> g(_namesMutex); if (_names.count(path)) return; _names[path] = L""; }
+    std::thread([path] { std::wstring n = excluded::displayName(path); std::lock_guard<std::mutex> g(_namesMutex); _names[path] = n; }).detach();
+}
 static void queryFrontMostApp() {
     HWND w = GetForegroundWindow(); DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
     if (keepsContext(w)) return;
@@ -262,6 +279,7 @@ static void queryFrontMostApp() {
     std::wstring name = L"UnknownApp", full;
     if (p) { if (QueryFullProcessImageNameW(p, 0, path, &n)) { full = path; size_t i = full.find_last_of(L'\\'); name = i == std::wstring::npos ? full : full.substr(i + 1); } CloseHandle(p); }
     _frontApp = name; _frontAppPath = full;
+    readDisplayName(full);
 }
 
 static std::string SmartSwitchContextKey() {
@@ -323,10 +341,9 @@ void onSiteChanged(const std::wstring& host) {
 bool frontAppExcluded() { return _frontExcluded; }
 bool autoSwitchForFrontApp() { return AutoSwitchForApp(_frontApp) != 0; }
 std::wstring frontAppDisplayName() {
-    static std::wstring path, name;   // asked each time the menu opens: the version info is read once per app
-    if (_frontAppPath.empty()) return _frontApp;
-    if (_frontAppPath != path) { path = _frontAppPath; name = excluded::displayName(path); }
-    return name;
+    std::lock_guard<std::mutex> g(_namesMutex);
+    auto it = _names.find(_frontAppPath);
+    return it == _names.end() || it->second.empty() ? _frontApp : it->second;
 }
 
 // ---- Other input language (Japanese, Chinese...) ------------------------------------------
@@ -650,7 +667,7 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
     _keyVk = k->vkCode; _keyExtended = (k->flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
     // emoji picker hotkey (opens and closes it): a key with exactly these modifiers
     // (not in an excluded app: there the key belongs to that app)
-    if (vEmojiHotkey && !_frontExcluded && GET_SWITCH_KEY(vEmojiHotkey) == _keycode &&
+    if (vEmojiHotkey && !excludedAppInFront() && GET_SWITCH_KEY(vEmojiHotkey) == _keycode &&
         HAS_CONTROL(vEmojiHotkey) == GET_BOOL(_flag & F_CONTROL) && HAS_OPTION(vEmojiHotkey) == GET_BOOL(_flag & F_ALT) &&
         HAS_COMMAND(vEmojiHotkey) == GET_BOOL(_flag & F_WIN) && HAS_SHIFT(vEmojiHotkey) == GET_BOOL(_flag & F_SHIFT)) {
         cancelModifierHotkey();   // Ctrl+Shift+E: releasing Ctrl+Shift afterwards isn't the Ctrl+Shift hotkey
@@ -690,7 +707,7 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
     _hasJustUsedHotKey = _lastFlag != 0;
 
     // an excluded app (remote desktop...) is in front: every key goes through as typed
-    if (_frontExcluded) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
+    if (excludedAppInFront()) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
 
     // Backspace right after an automatic correction (D61): the first takes only the break key and keeps the
     // correction ("được " ⌫ "," -> "được,"); a second one right after undoes it. Any other key ends that chance
@@ -730,7 +747,7 @@ static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
         }
         cancelModifierHotkey();   // Ctrl+Shift-click: the modifiers were for the click, so releasing them isn't the Ctrl+Shift hotkey
         _hotkeyVk = 0; _emojiVk = 0;   // a missed key-up (focus change, lock screen) must not swallow the next Alt+Z
-        if (_frontExcluded) return CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // an excluded app: Vikey stays out
+        if (excludedAppInFront()) return CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // an excluded app: Vikey stays out
         _autoFixUndo.active = false; TLNoteClick();
         if (vLanguage == 0) ResetEnglishWord(true);
         else vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
