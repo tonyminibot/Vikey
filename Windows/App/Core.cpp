@@ -249,10 +249,14 @@ static bool isTaskbar(HWND w) {
     return !wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd") || !wcscmp(cls, L"NotifyIconOverflowWindow") ||
            !wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland");
 }
+/// Our own windows and the taskbar: the app being typed in (and its website) stays the context.
+static bool keepsContext(HWND w) {
+    DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId() || (w && isTaskbar(w));
+}
 static void queryFrontMostApp() {
     HWND w = GetForegroundWindow(); DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
-    if (pid == GetCurrentProcessId()) return;   // our own windows: keep the app being typed in
-    if (w && isTaskbar(w)) return;
+    if (keepsContext(w)) return;
     HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     wchar_t path[MAX_PATH] = {0}; DWORD n = MAX_PATH;
     std::wstring name = L"UnknownApp", full;
@@ -293,18 +297,22 @@ static void ApplySmartSwitch() {
 }
 static bool AutoSwitchPaused();
 void onForegroundChanged() {
+    // the tray icon brings the taskbar to the front: no context change (the tray menu's switch is for the site in front)
+    if (keepsContext(GetForegroundWindow())) return;
     queryFrontMostApp();
     _siteHost.clear();
     ResetEnglishWord(true); _autoFixUndo.active = false;
     TLEndWord("app"); _tlApp = _frontApp;
     // is it excluded now, and which auto switch setting applies (it can differ per app)
     UpdateFrontExcluded();
+    // an excluded app came to the front with the picker open: the picker closes, so its keys go to the app
+    if (_frontExcluded && vEmojiOpen && vEmojiWindow) { vEmojiOpen = false; PostMessageW(vEmojiWindow, WM_APP + 11, 0, 0); }
     if (!AutoSwitchPaused()) vAutoSwitchByTyping = AutoSwitchForApp(_frontApp);
     if (vUseSmartSwitchKey && !_frontExcluded) ApplySmartSwitch();   // no language memory inside an excluded app
     startNewSession();
 }
 void onSiteChanged(const std::wstring& host) {
-    if (host == _siteHost) return;
+    if (host == _siteHost || keepsContext(GetForegroundWindow())) return;   // the taskbar has no site: keep the browser's
     _siteHost = host;
     ResetEnglishWord(true); _autoFixUndo.active = false;
     if (vUseSmartSwitchKey && !_frontExcluded) ApplySmartSwitch();

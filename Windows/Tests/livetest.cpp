@@ -23,7 +23,7 @@ static const wchar_t* ROOT = L"Software\\Vikey";
 static void reloadVikey() { HWND tray = FindWindowW(L"VikeyTray", nullptr); if (tray) SendMessageTimeoutW(tray, WM_APP + 7, 0, 0, SMTO_NORMAL, 2000, nullptr); Sleep(50); }
 static void setPref(const std::wstring& name, const std::wstring& value) {
     HKEY h; if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS) return;
-    bool seen = false; for (auto& s : _saved) if (s.name == name) seen = true;
+    bool seen = false; for (auto& s : _saved) if (!_wcsicmp(s.name.c_str(), name.c_str())) seen = true;   // value names ignore case, as the registry does
     if (!seen) {   // the value before the case, once
         Saved s{name, false, 0, {}}; DWORD size = 0;
         if (RegQueryValueExW(h, name.c_str(), nullptr, &s.type, nullptr, &size) == ERROR_SUCCESS) { s.had = true; s.data.resize(size); RegQueryValueExW(h, name.c_str(), nullptr, &s.type, s.data.data(), &size); }

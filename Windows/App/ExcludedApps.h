@@ -26,7 +26,8 @@ std::vector<std::wstring> exeNames();
 
 /// Where the app is installed: the entry's own path when it exists, else found by its exe name (a running process,
 /// App Paths, the Start menu's shortcuts, System32). Empty when it isn't installed: the settings list only shows
-/// installed apps; the others stay excluded in case they get installed.
+/// installed apps; the others stay excluded in case they get installed. Reads the disk (a shortcut can point at a slow
+/// network share): never on the hook thread.
 std::wstring installedPath(const std::wstring& entry);
 /// Forget what installedPath found (the settings window looks again each time the tab opens).
 void refreshInstalled();

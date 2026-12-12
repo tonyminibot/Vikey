@@ -6,6 +6,7 @@
 #include <dwmapi.h>
 #include <algorithm>
 #include <map>
+#include <mutex>
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "dwmapi.lib")
 
@@ -78,6 +79,7 @@ std::vector<std::wstring> exeNames() {
 // ---- where an exe is installed ------------------------------------------------------------------
 static std::map<std::wstring, std::wstring> _found;   // exe name -> path; built once per refreshInstalled
 static bool _scanned = false;
+static std::mutex _foundMutex;   // installedPath runs on the settings window's workers, maybe two at once
 
 static std::wstring processPath(DWORD pid) {
     HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!p) return L"";
@@ -140,7 +142,7 @@ static std::wstring appPath(const std::wstring& name) {   // App Paths: what Win
     return L"";
 }
 
-void refreshInstalled() { _scanned = false; _found.clear(); }
+void refreshInstalled() { std::lock_guard<std::mutex> g(_foundMutex); _scanned = false; _found.clear(); }
 
 std::wstring installedPath(const std::wstring& entry) {
     if (entry.find(L'\\') != std::wstring::npos && GetFileAttributesW(entry.c_str()) != INVALID_FILE_ATTRIBUTES) return entry;
@@ -148,6 +150,7 @@ std::wstring installedPath(const std::wstring& entry) {
     std::wstring p = appPath(name); if (!p.empty()) return p;
     wchar_t sys[MAX_PATH] = {0}; GetSystemDirectoryW(sys, MAX_PATH);
     std::wstring s = std::wstring(sys) + L"\\" + name; if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES) return s;
+    std::lock_guard<std::mutex> g(_foundMutex);
     if (!_scanned) scan();
     auto it = _found.find(name);
     return it == _found.end() ? L"" : it->second;

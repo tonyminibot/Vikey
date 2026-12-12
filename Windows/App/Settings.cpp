@@ -401,8 +401,28 @@ struct Group { int top, bottom; }; static std::vector<Group> _groups; static std
 static std::vector<int> _seps;
 static int _tab = 0;                 // index into TABS
 static int _scroll = 0, _contentH = 0;   // the page's scroll offset and height (pixels)
-struct AppIcon { int y; HICON icon; }; static std::vector<AppIcon> _exclIcons;   // the excluded apps' icons, drawn by paintMain
+struct AppIcon { int y; HICON icon; }; static std::vector<AppIcon> _exclIcons;   // the excluded apps' icons, drawn by paintMain (owned by _exclApps)
 static std::vector<std::wstring> _exclShown;   // the excluded entries listed, in the order of their remove buttons
+// The excluded apps that are installed, found on a worker: finding them reads the Start menu's shortcuts, and one can
+// point at a slow network share, while this thread also runs the keyboard hook. The page shows the last ones found.
+struct ExclApp { std::wstring entry, path, name; HICON icon; };
+static std::vector<ExclApp> _exclApps;
+static const UINT WM_EXCLAPPS = WM_APP + 31;   // a look finished: wParam = its generation, lParam = new std::vector<ExclApp>
+static unsigned _exclGeneration = 0;           // the latest look; a slower earlier one must not overwrite it
+static void freeExclApps(std::vector<ExclApp>& apps) { for (auto& a : apps) if (a.icon) DestroyIcon(a.icon); apps.clear(); }
+static void lookForInstalled(bool again) {   // again: the tab opened, so look on disk again (an app may have been installed)
+    unsigned gen = ++_exclGeneration; HWND win = _win; std::vector<std::wstring> entries = excluded::all();
+    std::thread([gen, win, entries, again] {
+        if (again) excluded::refreshInstalled();
+        auto* apps = new std::vector<ExclApp>();
+        for (auto& e : entries) {   // installed apps only; the others stay excluded in case they get installed
+            std::wstring path = excluded::installedPath(e); if (path.empty()) continue;
+            HICON ic = nullptr; PrivateExtractIconsW(path.c_str(), 0, 18, 18, &ic, nullptr, 1, 0);
+            apps->push_back({e, path, excluded::displayName(path), ic});
+        }
+        if (!PostMessageW(win, WM_EXCLAPPS, gen, (LPARAM)apps)) { freeExclApps(*apps); delete apps; }   // the window closed meanwhile
+    }).detach();
+}
 static std::deque<std::wstring> _tipTexts;     // tooltip strings made at run time (the tooltip keeps a pointer)
 
 static HWND child(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id, HFONT f = nullptr) { return makeChild(_win, cls, text, style, x, y, w, h, id, f); }
@@ -508,13 +528,13 @@ static void buildExcludedRows() {
     _exclNote = child(L"STATIC", note.c_str(), SS_LEFT | SS_NOPREFIX, MARGIN + 16, _y + 9, nw, nh, 0, fCallout);
     _y += nh + 18;
     _exclShown.clear();
-    for (auto& e : excluded::all()) {   // installed apps only; the others stay excluded in case they get installed
-        std::wstring path = excluded::installedPath(e); if (path.empty()) continue;
+    std::vector<std::wstring> list = excluded::all();
+    for (auto& a : _exclApps) {
+        if (std::find(list.begin(), list.end(), a.entry) == list.end()) continue;   // removed since the last look
+        const std::wstring& e = a.entry; const std::wstring& path = a.path; const std::wstring& name = a.name;
         int i = (int)_exclShown.size(); _exclShown.push_back(e);
         _seps.push_back(_y);
-        HICON ic = nullptr; PrivateExtractIconsW(path.c_str(), 0, 18, 18, &ic, nullptr, 1, 0);
-        _exclIcons.push_back({_y + (ROW - 18) / 2, ic});
-        std::wstring name = excluded::displayName(path);
+        _exclIcons.push_back({_y + (ROW - 18) / 2, a.icon});
         child(L"STATIC", name.c_str(), SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, MARGIN + 16 + 18 + 8, _y + (ROW - 20) / 2, W - 2 * MARGIN - 32 - 26 - 30, 20, 0, fBody);
         HWND minus = child(L"VikeyMinus", L"", 0, W - MARGIN - 16 - 20, _y + (ROW - 20) / 2, 20, 20, C_EXCL_REMOVE + i);
         _tipTexts.push_back(L"Bỏ " + name + L"\n" + path); addTip(minus, _tipTexts.back().c_str());
@@ -533,7 +553,6 @@ static void buildMain(bool keepScroll = true) {
     _scroll = 0;   // the page is laid out unscrolled, then scrolled back
     destroyChildren(_win);
     if (_tooltip) { DestroyWindow(_tooltip); _tooltip = nullptr; }
-    for (auto& a : _exclIcons) if (a.icon) DestroyIcon(a.icon);
     _groups.clear(); _titles.clear(); _seps.clear(); _ctl.clear(); _exclIcons.clear(); _tipTexts.clear(); _exclNote = nullptr;
     // header
     _hint = child(L"STATIC", L"", SS_LEFT, MARGIN + 56, 43, 220, 18, 0, fSmall); setHint();   // under the wordmark's descender (the y was cut)
@@ -593,7 +612,7 @@ static void buildMain(bool keepScroll = true) {
 
 static void selectTab(int i) {
     _tab = i; prefs::setString(L"MainWindowTab", TABS[i].id);
-    if (i == 4) excluded::refreshInstalled();   // look again for the installed apps each time the tab opens
+    if (i == 4) lookForInstalled(true);   // look again for the installed apps each time the tab opens
     buildMain(false);
     HWND f = GetFocus(); if (_tabs && (!f || f == _win)) SetFocus(_tabs);   // the tabs keep the focus, unless a recorder started recording
 }
@@ -624,7 +643,7 @@ static std::vector<std::wstring> pickApps(HWND owner) {
     if (SUCCEEDED(co)) CoUninitialize();
     return out;
 }
-static void excludedChanged() { core::reloadSettings(); buildMain(); }
+static void excludedChanged() { core::reloadSettings(); lookForInstalled(false); buildMain(); }
 static void showAddMenu(HWND button) {
     auto apps = excluded::runningApps();
     HMENU m = CreatePopupMenu();
@@ -683,10 +702,13 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         scrollTo(s); return 0; }
     case WM_MOUSEWHEEL: scrollTo(_scroll - GET_WHEEL_DELTA_WPARAM(wp) * 60 / WHEEL_DELTA); return 0;
     case WM_REBUILD: buildMain(); return 0;
+    case WM_EXCLAPPS: {
+        auto* apps = (std::vector<ExclApp>*)lp;
+        if ((unsigned)wp == _exclGeneration) { freeExclApps(_exclApps); _exclApps.swap(*apps); if (_tab == 4) buildMain(); }
+        freeExclApps(*apps); delete apps; return 0; }
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:
         if (_tooltip) DestroyWindow(_tooltip);
-        for (auto& a : _exclIcons) if (a.icon) DestroyIcon(a.icon);
         _win = nullptr; _seg = nullptr; _hint = nullptr; _tabs = nullptr; _exclNote = nullptr; _tooltip = nullptr; _scroll = 0;
         _ctl.clear(); _groups.clear(); _titles.clear(); _seps.clear(); _exclIcons.clear(); _exclShown.clear(); _tipTexts.clear(); return 0;
     }
@@ -705,10 +727,12 @@ void showSettings(HINSTANCE inst, bool firstRun) {
     if (_win) { bringToFront(_win); return; }
     static bool reg = false;
     if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = mainProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyMain"; wc.hbrBackground = nullptr; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
-    _win = CreateWindowExW(0, L"VikeyMain", L"Vikey", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, 0, 0, W, 600, nullptr, nullptr, inst, nullptr);
+    // made on the pointer's screen, so the page is fitted to that screen's height (then centred on it)
+    POINT p; GetCursorPos(&p); MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+    _win = CreateWindowExW(0, L"VikeyMain", L"Vikey", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, mi.rcWork.left, mi.rcWork.top, W, 600, nullptr, nullptr, inst, nullptr);
     std::wstring t = prefs::getString(L"MainWindowTab", L"general"); _tab = 0;   // reopens on the last tab
     for (int i = 0; i < TAB_COUNT; i++) if (t == TABS[i].id) _tab = i;
-    if (_tab == 4) excluded::refreshInstalled();
+    if (_tab == 4) lookForInstalled(true);
     buildMain(false);
     centerOnMouseScreen(_win);   // Tony: open in the middle of the screen (Mac 1.0.16/1.0.18)
     bringToFront(_win);
