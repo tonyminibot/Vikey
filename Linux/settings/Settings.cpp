@@ -250,6 +250,8 @@ static std::vector<OpenApp> openApps() {
     std::vector<OpenApp> out;
 #ifdef VIKEY_HAVE_X11
     Display* d = XOpenDisplay(nullptr); if (!d) return out;
+    // a window can close while the list is walked: its BadWindow must not end the process (Xlib's default handler exits)
+    XErrorHandler before = XSetErrorHandler([](Display*, XErrorEvent*) -> int { return 0; });
     Atom list = XInternAtom(d, "_NET_CLIENT_LIST", True); Atom type; int fmt; unsigned long n = 0, left; unsigned char* data = nullptr;
     if (list != None && XGetWindowProperty(d, DefaultRootWindow(d), list, 0, 4096, False, XA_WINDOW, &type, &fmt, &n, &left, &data) == Success && data) {
         Window* w = (Window*)data;
@@ -262,6 +264,7 @@ static std::vector<OpenApp> openApps() {
         }
         XFree(data);
     }
+    XSync(d, False); XSetErrorHandler(before);   // late errors land in the quiet handler; GDK's (X11 backend) comes back
     XCloseDisplay(d);
     std::sort(out.begin(), out.end(), [](const OpenApp& a, const OpenApp& b) { return g_utf8_collate(a.name.c_str(), b.name.c_str()) < 0; });
 #endif
@@ -295,9 +298,10 @@ static void chooseOtherApp() {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8); for (auto f : {gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_bottom}) f(box, 12);
     GtkWidget* search = gtk_search_entry_new(); gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(search), "Tìm ứng dụng"); gtk_box_append(GTK_BOX(box), search);
     GtkWidget* list = gtk_list_box_new(); gtk_widget_add_css_class(list, "boxed-list"); gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
-    auto excl = apps::excluded();
+    // the excluded apps' ids first: a lookup that misses can reload the app cache, which installedApps() hands out
+    std::vector<std::string> exclIds; for (auto& e : apps::excluded()) if (const apps::Installed* x = apps::findInstalled(e)) exclIds.push_back(x->id);
     for (auto& a : apps::installedApps()) {
-        bool already = false; for (auto& e : excl) { const apps::Installed* x = apps::findInstalled(e); if (x && x->id == a.id) already = true; } if (already) continue;
+        if (std::find(exclIds.begin(), exclIds.end(), a.id) != exclIds.end()) continue;
         GtkWidget* r = adw_action_row_new(); adw_preferences_row_set_title(ADW_PREFERENCES_ROW(r), a.name.c_str()); adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(r), FALSE);
         adw_action_row_add_prefix(ADW_ACTION_ROW(r), appIcon(a.icon)); gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(r), TRUE);
         g_object_set_data_full(G_OBJECT(r), "key", g_strdup(a.key.c_str()), g_free); g_object_set_data_full(G_OBJECT(r), "name", g_utf8_casefold(a.name.c_str(), -1), g_free);

@@ -22,7 +22,7 @@ and Wayland, GNOME and KDE. Same `Engine/` C++ as macOS/Windows/iOS; the platfor
 | Ghi nhận | About › Details › Ghi nhận (the Mac list without Sparkle) |
 | Crash reports (ask on the next launch, "Luôn gửi, không hỏi lại") | the engine's signal handler (`Linux/ibus/Crash.cpp`: SIGSEGV/BUS/ABRT/FPE/ILL on an alternate stack, async-signal-safe) writes `~/.local/state/vikey/crashes/vikey-YYYYMMDD-HHMMSS.txt` (signal, fault address, backtrace as module+offset, version; no typed text) and re-raises, so IBus starts the engine again; 8 s after that start the engine runs `vikey-settings --crash-report`, which sends silently (`CrashReportsAuto`, also a switch "Tự gửi báo cáo lỗi") or asks with a desktop notification (three actions; an Adwaita dialog with the checkbox when there is no notification server, or `--dialog`). Home folder → `~`, curl POST to vikey.app/api/crash. Self-test: `echo crash-selftest > ~/.config/vikey/command` (or `crash-selftest abort`), or `VIKEY_CRASH_SELFTEST=segv\|abort` when run by hand |
 | Per-app memory | X11 `_NET_ACTIVE_WINDOW` WM_CLASS; on Wayland only XWayland apps (Wayland gives engines no app identity) |
-| Excluded apps (Loại trừ tab: keys pass through untouched, the switch hotkey still works; starts with remote desktop apps; only installed apps listed; one add button) | the same app identity: the focused X11/XWayland window's class (`Linux/ibus/AppList.h`: `ExcludedApps`, Linux remote desktop clients by default). Installed = a `.desktop` entry for that class (`AppInfo.cpp`). "Thêm ứng dụng": the X11 apps open now, then "Chọn ứng dụng khác…" (every installed app, with search). A Wayland-only app has no name for an input method, so it can't be excluded (D73) |
+| Excluded apps (Loại trừ tab: keys pass through untouched, the switch hotkey still works; starts with remote desktop apps; only installed apps listed; one add button) | the same app identity: the focused X11/XWayland window's class (`Linux/ibus/AppList.h`: `ExcludedApps`, Linux remote desktop clients by default). Installed = a `.desktop` entry for that class (`AppInfo.cpp`). "Thêm ứng dụng": the X11 apps open now, then "Chọn ứng dụng khác…" (every installed app, with search). A Wayland-only app has no name for an input method, so it can't be excluded (D74) |
 | Auto switch per app (menu bar "Tự chuyển ở <app>", "<app>: đã loại trừ") | IBus panel items, same app identity (`AutoSwitchPerApp`); hidden while a Wayland-only app is in front |
 | Main window tabs (Chung, Tự chuyển, Gõ tiếng Việt, Emoji, Loại trừ) | `AdwViewStack` + `AdwViewSwitcher` (icon over title), remembers the tab (`MainWindowTab`), the window fits the tab and scrolls past the screen's height |
 | Telex style, teencode | rows under Gõ tiếng Việt (`TelexStyle`, `Teencode`), read by the engine |
@@ -33,7 +33,7 @@ and Wayland, GNOME and KDE. Same `Engine/` C++ as macOS/Windows/iOS; the platfor
 | Launch at login | IBus starts the engine with the session (row in the window is informational) |
 | Auto update | a real switch (`AutoUpdate`): daily check + notification; the install itself is a package (apt/dnf repo later) |
 | Launch at login | shown as a switch that mirrors whether Vikey is an input source (IBus starts it with the session); set up in the guide |
-| Typing log | same JSONL at `~/.local/share/vikey/typing-log.jsonl`; terminals/password managers excluded by WM_CLASS; recording the keys is off by default (#154); the window has Làm mới and asks before Xoá log |
+| Typing log | same JSONL at `~/.local/share/vikey/typing-log.jsonl`; keys are recorded only in X11/XWayland windows, never in terminals/password managers (by WM_CLASS) nor in a Wayland-only window (no WM_CLASS: its words carry the last X11 app's name); recording the keys is off by default (#154); the window has Làm mới and asks before Xoá log |
 | Output | no pre-edit: text is committed straight (like Mac/Win). Delete via `delete_surrounding_text` when the client supports it, else forwarded BackSpace keys |
 
 ## Phases
@@ -48,7 +48,7 @@ and Wayland, GNOME and KDE. Same `Engine/` C++ as macOS/Windows/iOS; the platfor
 | 5 | QA: `Linux/Tests/livetest.py` 14/14 on GNOME (Wayland session, XWayland test window), package install | done in the dev VM; clean-VM install not done (no disk) |
 | 6 | Site: Linux card on /download, home button (behind `<!-- linux -->` until release.json has `linux`) | written |
 | 7 | Parity with the Mac app as of 1.0.23 (D44): core D32–D42, switch sound, emoji picker, guide, update check, Ghi nhận | done in the dev VM: live 25/25 |
-| 8 | Parity with the Mac app as of 1.0.34 + #154 (D73): tabs, excluded apps, auto switch per app, teencode row, typing log key recording off, D68 emoji ranking, hotkey rules, live cases for D48–D69 | done in the dev VM |
+| 8 | Parity with the Mac app as of 1.0.34 + #154 (D74): tabs, excluded apps, auto switch per app, teencode row, typing log key recording off, D68 emoji ranking, hotkey rules, live cases for D48–D69 | done in the dev VM |
 | later | Fcitx5 engine, apt repo for updates, browser extension for per-site memory | |
 
 ## What can't match the Mac (and why)

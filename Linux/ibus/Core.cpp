@@ -49,6 +49,9 @@ int vTypingLogKeys = 0, vTypingLogEnabled = 0;   // recording the keys is opt-in
 static std::string _tlPending; static std::mutex _tlMutex;
 static char32_t _tlWord[64]; static int _tlWordLen = 0; static int _tlWordLang = 1; static bool _tlWordTruncated = false; static bool _tlSinceAuto = false;
 static std::string _tlApp;
+// The app at this focus: its X11 class and instance name, or "" when Wayland gives none (a Wayland-only app). Such an
+// app is never excluded and follows the setting for every app; _frontApp (per-app memory) keeps the last named app.
+static std::string _appNow, _appNowName;
 static std::string utf8(const std::u32string& w) { std::string o; for (char32_t c : w) { if (c < 0x80) o += (char)c; else if (c < 0x800) { o += (char)(0xC0 | (c >> 6)); o += (char)(0x80 | (c & 0x3F)); } else if (c < 0x10000) { o += (char)(0xE0 | (c >> 12)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); } else { o += (char)(0xF0 | (c >> 18)); o += (char)(0x80 | ((c >> 12) & 0x3F)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); } } return o; }
 static std::string jsonEscape(const std::string& s) { std::string o; for (unsigned char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; } else o += c; } return o; }
 std::string typingLogPath() { return prefs::dataDir() + "/typing-log.jsonl"; }
@@ -66,6 +69,7 @@ void flushTypingLog() {
 void clearTypingLog() { { std::lock_guard<std::mutex> g(_tlMutex); _tlPending.clear(); } std::string p = typingLogPath(); ::remove(p.c_str()); ::remove((p.substr(0, p.size() - 6) + ".1.jsonl").c_str()); }
 static bool TLKeysAllowed() {
     static const char* excluded[] = { "1password", "bitwarden", "keepassxc", "keepass", "enpass", "nordpass", "gnome-terminal", "gnome-terminal-server", "konsole", "xterm", "alacritty", "kitty", "wezterm", "tilix", "terminator", "ptyxis", "org.gnome.ptyxis", "foot" };
+    if (_appNow.empty()) return false;   // a Wayland-only app: no class to check (it may be a terminal or a password manager)
     std::string app = _tlApp; std::transform(app.begin(), app.end(), app.begin(), ::tolower);
     for (auto e : excluded) if (app == e) return false;
     return vTypingLogKeys != 0;
@@ -110,9 +114,6 @@ static void TLUndo() { TLEndWord("undo"); _tlSinceAuto = false; TLCount("undo");
 static void TLContext(int to) { TLEndWord("context"); TLCount("context"); TLWrite(std::string("\"e\":\"context\",\"to\":\"") + TLLang(to) + "\""); }
 
 // ---- Excluded apps and auto switch per app (the Mac's ExcludedApps / AutoSwitchPerApp, AppList.h) ----------------
-// The app at this focus: its X11 class and instance name, or "" when Wayland gives none (a Wayland-only app). Such an
-// app is never excluded and follows the setting for every app; _frontApp (per-app memory) keeps the last named app.
-static std::string _appNow, _appNowName;
 static std::vector<std::string> _excludedApps; static bool _frontExcluded = false;
 static int AutoSwitchGlobal() { return prefs::getInt("AutoSwitchByTyping", 1) ? 1 : 0; }
 static int _appAuto = 1;   // auto switch for the app at this focus: read once per focus/settings change, not per key
@@ -195,7 +196,8 @@ void reloadSettings() {
     vTelexStyle = prefs::getInt("TelexStyle", 0);   // D56: Telex / Simple Telex 1 / 2
     vTeencode = prefs::getInt("Teencode", 1);   // D53: zui zẻ, zậy, gòy, thík
     vUseSmartSwitchKey = prefs::getInt("UseSmartSwitchKey", 1);
-    _excludedApps = apps::excluded(); UpdateFrontExcluded();
+    bool wasExcluded = _frontExcluded; _excludedApps = apps::excluded(); UpdateFrontExcluded();
+    if (pData && wasExcluded != _frontExcluded) resetTyping();   // the keys typed while excluded never reached the word
     int appAuto = AutoSwitchForApp(); vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : appAuto;
     vTypingLogKeys = prefs::getInt("TypingLogKeys", 0);
     vTypingLogEnabled = prefs::getInt("TypingLogEnabled", 0);

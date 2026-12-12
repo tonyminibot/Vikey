@@ -199,6 +199,7 @@ static void updateLangProp(VikeyEngine* e) {
     std::string label = "Tiếng Việt   " + hotkeyLabel();   // the Mac's "Tiếng Việt  ⌥Z", a switch on in Vietnamese
     guint64 now = ((guint64)std::hash<std::string>()(label) << 4) | (vi ? 1 : 0) | (autoOn ? 2 : 0) | (logOn ? 4 : 0) | 8;
     guint64 was = e->shown;
+    updateAppProp(e, false);   // first: the app in front can change alone (its own cache keeps this cheap)
     if (now == was) return;
     e->shown = now;
     if (was == 0 || (now >> 4) != (was >> 4) || ((now ^ was) & 1)) {
@@ -209,7 +210,6 @@ static void updateLangProp(VikeyEngine* e) {
     }
     if (e->pLog && (bool)ibus_property_get_visible(e->pLog) != logOn) { ibus_property_set_visible(e->pLog, logOn); ibus_engine_update_property(IBUS_ENGINE(e), e->pLog); }
     if (e->pAuto && (was == 0 || ((now ^ was) & 2))) { ibus_property_set_state(e->pAuto, autoOn ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED); ibus_engine_update_property(IBUS_ENGINE(e), e->pAuto); }
-    updateAppProp(e, false);
 }
 static void buildProps(VikeyEngine* e) {
     e->props = ibus_prop_list_new(); g_object_ref_sink(e->props);
