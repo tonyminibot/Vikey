@@ -59,24 +59,26 @@ enum HangWatch {
     static func check(now: TimeInterval, answer: (@escaping (TimeInterval) -> Void) -> Void = { f in
         DispatchQueue.main.async { f(ProcessInfo.processInfo.systemUptime) }
     }) {
-        let (ask, stuck) = state.withLock { s -> (Bool, (step: String, ms: Int)?) in
+        // Reports go out under the lock: "back" can't be written before its "stuck" (CodeRabbit on #185). report()
+        // only queues the write.
+        let ask = state.withLock { s -> Bool in
             // a late tick: the whole process was asleep (iOS suspends a keyboard off screen), not only its main thread
             if s.lastTick > 0, now - s.lastTick > interval * 4, s.stuckAt == nil { s.asked = nil }
             s.lastTick = now
-            guard let a = s.asked else { s.asked = now; return (true, nil) }
-            guard s.stuckAt == nil, now - a >= limit else { return (false, nil) }
-            s.stuckAt = s.step
-            return (false, (s.step, Int((now - a) * 1000)))
+            guard let a = s.asked else { s.asked = now; return true }
+            if s.stuckAt == nil, now - a >= limit {
+                s.stuckAt = s.step
+                report(true, s.step, Int((now - a) * 1000))
+            }
+            return false
         }
-        if let stuck { report(true, stuck.step, stuck.ms) }
         guard ask else { return }
         answer { t in
-            let back = state.withLock { s -> (step: String, ms: Int)? in
-                defer { s.asked = nil; s.stuckAt = nil }
-                guard let step = s.stuckAt, let a = s.asked else { return nil }
-                return (step, Int((t - a) * 1000))
+            state.withLock { s in
+                if let step = s.stuckAt, let a = s.asked { report(false, step, Int((t - a) * 1000)) }
+                s.asked = nil
+                s.stuckAt = nil
             }
-            if let back { report(false, back.step, back.ms) }
         }
     }
 

@@ -19,51 +19,68 @@ final class KeyHaptics {
     private var player: CHHapticPatternPlayer?     // queue only
     private var ready = false                      // main only: the engine runs, with a player
     private var playing = false                    // main only: a tick on its way (a slow server doesn't pile them up)
-    private var started = false                    // main only: start() asked for the engine
+    private var active = false                     // main only: between start() and stop()
+    /// Main only: each start() and stop() begins a new one, so an answer from an earlier one (a slow start that
+    /// ends after the keyboard went away) changes nothing (CodeRabbit on #185).
+    private var generation = 0
     private let fallback = UIImpactFeedbackGenerator(style: .light)
 
     func start() {
         fallback.prepare()
         guard Self.supported else { return }
-        started = true
-        queue.async { [weak self] in self?.startEngine() }
+        active = true
+        ready = false
+        generation += 1
+        let g = generation
+        queue.async { [weak self] in self?.startEngine(g) }
     }
 
     func stop() {
+        let wasActive = active
+        active = false
         ready = false
-        guard started else { return }
+        generation += 1
+        guard wasActive else { return }
         queue.async { [weak self] in self?.engine?.stop(completionHandler: nil) }
     }
 
     func tick() {
-        guard ready else {
-            fallback.impactOccurred(intensity: 0.75)
-            fallback.prepare()
-            return
-        }
+        guard ready else { fallbackTick(); return }
         guard !playing else { return }
         playing = true
+        let g = generation
         queue.async { [weak self] in
             let ok = (try? self?.player?.start(atTime: CHHapticTimeImmediate)) != nil
             DispatchQueue.main.async {
-                self?.playing = false
-                if !ok { self?.ready = false }
+                guard let self else { return }
+                self.playing = false
+                if !ok, g == self.generation { self.ready = false; self.fallbackTick() }   // this key still gets one
             }
         }
     }
 
-    /// On `queue`.
-    private func startEngine() {
+    private func fallbackTick() {
+        fallback.impactOccurred(intensity: 0.75)
+        fallback.prepare()
+    }
+
+    /// On `queue`, for generation `g`.
+    private func startEngine(_ g: Int) {
         guard Self.supported else { return }
         do {
             if engine == nil {
                 let e = try CHHapticEngine()
                 e.playsHapticsOnly = true
                 e.isAutoShutdownEnabled = false
-                e.resetHandler = { [weak self] in
-                    self?.queue.async { self?.player = nil; self?.setReady(false); self?.startEngine() }
+                e.resetHandler = { [weak self] in   // the server restarted: start again, if the keyboard is still up
+                    DispatchQueue.main.async {
+                        guard let self, self.active else { return }
+                        self.ready = false
+                        let g = self.generation
+                        self.queue.async { self.player = nil; self.startEngine(g) }
+                    }
                 }
-                e.stoppedHandler = { [weak self] _ in self?.setReady(false) }
+                e.stoppedHandler = { [weak self] _ in DispatchQueue.main.async { self?.ready = false } }
                 engine = e
             }
             try engine?.start()
@@ -73,12 +90,17 @@ final class KeyHaptics {
                     CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.55)], relativeTime: 0)
                 player = try engine?.makePlayer(with: CHHapticPattern(events: [tick], parameters: []))
             }
-            setReady(player != nil)
+            setReady(player != nil, g)
         } catch {
             engine = nil; player = nil
-            setReady(false)
+            setReady(false, g)
         }
     }
 
-    private func setReady(_ on: Bool) { DispatchQueue.main.async { [weak self] in self?.ready = on } }
+    private func setReady(_ on: Bool, _ g: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, g == self.generation else { return }
+            self.ready = on
+        }
+    }
 }
