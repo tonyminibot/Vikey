@@ -54,7 +54,7 @@ final class KeyHaptics {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.playing = false
-                if !ok, g == self.generation { self.ready = false; self.fallbackTick() }   // this key still gets one
+                if !ok, g == self.generation { self.fallbackTick() }   // this key still gets one; the next tries again
             }
         }
     }
@@ -72,12 +72,14 @@ final class KeyHaptics {
                 let e = try CHHapticEngine()
                 e.playsHapticsOnly = true
                 e.isAutoShutdownEnabled = false
-                e.resetHandler = { [weak self] in   // the server restarted: start again, if the keyboard is still up
+                e.resetHandler = { [weak self] in   // the server restarted
+                    guard let self else { return }
+                    self.queue.async { self.player = nil }   // a player from before a reset doesn't work after it
                     DispatchQueue.main.async {
-                        guard let self, self.active else { return }
                         self.ready = false
+                        guard self.active else { return }    // hidden: the next start() makes a new one
                         let g = self.generation
-                        self.queue.async { self.player = nil; self.startEngine(g) }
+                        self.queue.async { self.startEngine(g) }
                     }
                 }
                 e.stoppedHandler = { [weak self] _ in DispatchQueue.main.async { self?.ready = false } }
