@@ -47,8 +47,8 @@ enum LaunchRecorder {
     /// 120 s after loading).
     static func note(_ kind: String, _ text: String) { add(kind, "\(sinceLaunch()) \(text)") }
 
-    /// The whole process was asleep `ms` at `step` (HangWatch: iOS suspended it).
-    static func slept(step: String, ms: Int) { add("Z", "slept at=\(step) for=\(ms)ms") }
+    /// HangWatch's ticks stopped `ms`, from `step` to `now` (most likely iOS suspended the process).
+    static func slept(step: String, now: String, ms: Int) { add("Z", "gap from=\(step) to=\(now) for=\(ms)ms") }
 
     /// The keyboard is going away (viewWillDisappear). The close moves too: a process iOS ends later, unseen, has
     /// then closed normally in the app's copy.

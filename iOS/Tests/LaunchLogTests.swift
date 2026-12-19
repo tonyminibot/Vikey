@@ -56,13 +56,13 @@ final class LaunchLogTests: XCTestCase {
         2026-12-18 10:33:55 W pid=21 +1180ms field=10 return=6 size=393x0 h=291 layouts=1
         2026-12-18 10:33:56 L pid=21 +1200ms size=393x291 h=291 layouts=2
         2026-12-18 10:33:57 P pid=21 +3180ms waiting=3s willAppear=1 size=393x291 h=291 layouts=2
-        2026-12-18 10:34:30 Z pid=21 slept at=appearing for=33000ms
+        2026-12-18 10:34:30 Z pid=21 gap from=appearing to=appearing for=33000ms
         """
         let s = LaunchLog.summary(log, isRunning: { _ in false })
         XCTAssertEqual(s.hangs, ["2026-12-18 10:31:08", "2026-12-18 10:33:55"])
-        XCTAssertEqual(s.diedLoading, ["2026-12-18 10:33:54"])   // stopped at its C line, stuck since (W, L, P, Z don't count)
+        XCTAssertEqual(s.diedLoading, ["2026-12-18 10:34:30"])   // ended at its C line; H, W, L, P, Z only say it was still there
         XCTAssertEqual(s.diedShown, [])                          // pid 20 closed normally after its hang
-        XCTAssertEqual(s.lastStop, "2026-12-18 10:33:54")
+        XCTAssertEqual(s.lastStop, "2026-12-18 10:34:30")
     }
 
     func testInterleavedProcessesKeepTheirOwnLines() {

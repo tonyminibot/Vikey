@@ -7,14 +7,14 @@ final class HangWatchTests: XCTestCase {
     private var pending: [(TimeInterval) -> Void] = []   // the main thread's answers, run when the test says so
     private var saved: ((Bool, String, Int) -> Void)!
     private var sleeps: [String] = []
-    private var savedSlept: ((String, Int) -> Void)!
+    private var savedSlept: ((String, String, Int) -> Void)!
 
     override func setUp() {
         super.setUp()
         saved = HangWatch.report
         HangWatch.report = { [unowned self] stuck, step, ms in reports.append("\(stuck ? "stuck" : "back") \(step) \(ms)") }
         savedSlept = HangWatch.slept
-        HangWatch.slept = { [unowned self] step, ms in sleeps.append("\(step) \(ms)") }
+        HangWatch.slept = { [unowned self] step, now, ms in sleeps.append("\(step) \(now) \(ms)") }
         HangWatch.reset()
     }
 
@@ -62,14 +62,15 @@ final class HangWatchTests: XCTestCase {
         XCTAssertEqual(reports, [])
         answer(at: 160.3)
         XCTAssertEqual(reports, [])
-        XCTAssertEqual(sleeps, ["start 60000"])   // Z: how long, at which step
+        XCTAssertEqual(sleeps, ["start start 60000"])   // Z: from which step, to which, how long
     }
 
     func testOnTimeTicksAreNoSleep() {
         HangWatch.at("appearing")
         for i in 0..<20 { let t = 100 + Double(i) * 0.25; tick(t); answer(at: t + 0.01) }
         XCTAssertEqual(sleeps, [])
-        tick(106.5)   // 1.75 s late
-        XCTAssertEqual(sleeps, ["appearing 1750"])
+        HangWatch.at("up")   // moved on before the late tick: the gap began at "appearing"
+        tick(106.5)          // 1.75 s late
+        XCTAssertEqual(sleeps, ["appearing up 1750"])
     }
 }

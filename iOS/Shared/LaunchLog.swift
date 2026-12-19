@@ -15,7 +15,8 @@ import Foundation
 ///     2026-12-02 19:44:27 H pid=812 back at=haptics after=18176ms
 ///
 /// Between C and O (Spotlight freezes, build 91): W iOS is about to show it (field, size, height), L its size or height
-/// changed, P it still waits (with the step and counts), Z the whole process was asleep (iOS suspended it).
+/// changed, P it still waits (with the step and counts), Z a gap in HangWatch's ticks (most likely iOS suspended the
+/// process). They move a process's last time, not how it ended.
 enum LaunchLog {
     static let fileName = "launch-log.txt"   // the same name as VK_LAUNCH_FILE in Keyboard/LaunchMark.h
 
@@ -68,7 +69,10 @@ enum LaunchLog {
             let time = "\(parts[0]) \(parts[1])"
             if kind == "O" { s.openings += 1 }
             if kind == "H", parts.count > 4, parts[4] == "stuck" { s.hangs.append(time) }
-            guard "SCOX".contains(kind) else { continue }   // H, W, L, P, Z: not how the process ended
+            guard "SCOX".contains(kind) else {   // H, W, L, P, Z: the process was still there, not how it ended
+                if let i = latest[pid] { blocks[i].time = time; blocks[i].line = n }   // (CodeRabbit on #186)
+                continue
+            }
             if kind == "S" {
                 latest[pid] = blocks.count
                 let bt = parts.first { $0.hasPrefix("bt=") }.flatMap { Int($0.dropFirst(3)) }
