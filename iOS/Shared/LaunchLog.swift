@@ -13,6 +13,9 @@ import Foundation
 ///     2026-12-02 19:43:09 X pid=812 n=1 mem=34MB peak=38MB
 ///     2026-12-02 19:44:10 H pid=812 stuck at=haptics for=1000ms
 ///     2026-12-02 19:44:27 H pid=812 back at=haptics after=18176ms
+///
+/// Between C and O (Spotlight freezes, build 91): W iOS is about to show it (field, size, height), L its size or height
+/// changed, P it still waits (with the step and counts), Z the whole process was asleep (iOS suspended it).
 enum LaunchLog {
     static let fileName = "launch-log.txt"   // the same name as VK_LAUNCH_FILE in Keyboard/LaunchMark.h
 
@@ -64,10 +67,8 @@ enum LaunchLog {
                   let pid = Int32(parts[3].dropFirst(4)) else { continue }
             let time = "\(parts[0]) \(parts[1])"
             if kind == "O" { s.openings += 1 }
-            if kind == "H" {   // not how the process ended: its C, O or X line before it says that
-                if parts.count > 4, parts[4] == "stuck" { s.hangs.append(time) }
-                continue
-            }
+            if kind == "H", parts.count > 4, parts[4] == "stuck" { s.hangs.append(time) }
+            guard "SCOX".contains(kind) else { continue }   // H, W, L, P, Z: not how the process ended
             if kind == "S" {
                 latest[pid] = blocks.count
                 let bt = parts.first { $0.hasPrefix("bt=") }.flatMap { Int($0.dropFirst(3)) }

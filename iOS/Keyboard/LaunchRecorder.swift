@@ -1,6 +1,6 @@
 import Foundation
 
-/// The keyboard's side of the launch log (Shared/LaunchLog.swift): the C, O, X and H lines, then, once the keyboard is
+/// The keyboard's side of the launch log (Shared/LaunchLog.swift): the C, W, L, P, O, X, H and Z lines, then, once the keyboard is
 /// up, the move into the app group's launch-log folder. All file work runs on one utility queue, after the moment it
 /// records.
 ///
@@ -29,9 +29,9 @@ enum LaunchRecorder {
     }
 
     /// The keyboard is up (viewDidAppear). Then the lines move to the app group.
-    static func shown(fullAccess: Bool) {
+    static func shown(fullAccess: Bool, layouts: Int) {
         openings += 1
-        add("O", "\(sinceLaunch()) n=\(openings) fa=\(fullAccess ? 1 : 0) mem=\(Int(Footprint.read()?.now ?? 0))MB")
+        add("O", "\(sinceLaunch()) n=\(openings) fa=\(fullAccess ? 1 : 0) mem=\(Int(Footprint.read()?.now ?? 0))MB layouts=\(layouts)")
         if on, let liveURL { queue.async { _ = move(live: liveURL, to: sharedFolder) } }
     }
 
@@ -40,6 +40,15 @@ enum LaunchRecorder {
     static func hang(stuck: Bool, step: String, ms: Int) {
         add("H", stuck ? "stuck at=\(step) for=\(ms)ms" : "back at=\(step) after=\(ms)ms")
     }
+
+    /// Between loading and showing (Tony, 2026-12-19, build 91: in Spotlight iOS loaded the keyboard and showed it
+    /// 35-114 s later, or loaded another, with Vikey's main thread free): W when iOS says it's about to show it
+    /// (viewWillAppear), L when its size or height changed before it showed, P while it still waits (3, 10, 30, 60 and
+    /// 120 s after loading).
+    static func note(_ kind: String, _ text: String) { add(kind, "\(sinceLaunch()) \(text)") }
+
+    /// The whole process was asleep `ms` at `step` (HangWatch: iOS suspended it).
+    static func slept(step: String, ms: Int) { add("Z", "slept at=\(step) for=\(ms)ms") }
 
     /// The keyboard is going away (viewWillDisappear). The close moves too: a process iOS ends later, unseen, has
     /// then closed normally in the app's copy.

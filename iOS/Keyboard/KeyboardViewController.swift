@@ -90,10 +90,26 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if Thread.isMainThread { MainActor.assumeIsolated(empty) } else { DispatchQueue.main.async(execute: empty) }
     }
 
+    /// The launch log between loadView and viewDidAppear (LaunchRecorder.note): Tony's Spotlight freezes (2026-12-19,
+    /// build 91) were keyboards iOS loaded and showed 35-114 s later, or never, with the main thread free. Nil once
+    /// shown or gone.
+    private struct Waiting { var layouts = 0, lines = 0; var size: CGSize?; var height: CGFloat?; var willAppear = false }
+    private var waiting: Waiting? = Waiting()
+    private func waitingState(_ w: Waiting) -> String {
+        let s = view.bounds.size
+        return "size=\(Int(s.width))x\(Int(s.height)) h=\(Int(heightConstraint?.constant ?? -1)) layouts=\(w.layouts)"
+    }
+
     override func loadView() {
         LaunchRecorder.loading()   // the launch log (D71): Vikey's code got this far in this process
         HangWatch.start()          // and from here on, any main-thread stall over a second, with the step it was at
         HangWatch.at("load")
+        for s in [3, 10, 30, 60, 120] {   // P: still not shown
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(s)) { [weak self] in
+                guard let self, let w = self.waiting else { return }
+                LaunchRecorder.note("P", "waiting=\(s)s willAppear=\(w.willAppear ? 1 : 0) \(self.waitingState(w))")
+            }
+        }
         let v = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
         v.allowsSelfSizing = true
         inputView = v
@@ -188,6 +204,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         HangWatch.at("haptics")
         if keyboard.haptics { keyboard.feedback.start() }
         if Diag.on { startStallWatch() }
+        if var w = waiting {   // W: iOS is about to show it
+            w.willAppear = true
+            waiting = w
+            LaunchRecorder.note("W", "field=\(proxy.keyboardType?.rawValue ?? -1) return=\(proxy.returnKeyType?.rawValue ?? -1) \(waitingState(w))")
+        }
         if Diag.on {
             KBLog.add("open: fullAccess=\(hasFullAccess) haptics=\(keyboard.haptics) field=\(proxy.keyboardType?.rawValue ?? -1) return=\(proxy.returnKeyType?.rawValue ?? -1) width=\(Int(view.bounds.width)) screen=\(Int(DuoLayout.screen.width))x\(Int(DuoLayout.screen.height)) main=\(Int(UIScreen.main.bounds.width))x\(Int(UIScreen.main.bounds.height))")
         }
@@ -200,6 +221,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        waiting = nil   // closed before it showed (its X line says so)
         remeasureRestore?.cancel(); remeasureRestore = nil
         dictation?.pause()   // off screen, soon asleep: it mustn't call the app's dictation lost meanwhile
         stallWatch?.invalidate(); stallWatch = nil
@@ -229,6 +251,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// Only while the keyboard comes up, and never longer than 0.3 s (a host that keeps another height still gets keys).
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if var w = waiting {   // L: its size or height changed before it showed (a few lines per keyboard)
+            w.layouts += 1
+            let size = view.bounds.size, h = heightConstraint?.constant
+            if size != w.size || h != w.height, w.lines < 12 {
+                w.lines += 1
+                LaunchRecorder.note("L", waitingState(w))
+            }
+            w.size = size; w.height = h
+            waiting = w
+        }
         // a new width, the height for it: the Duo opened or folded under the keyboard, or it went beside another app
         if hasAppeared || comingUp { syncHeight() }
         guard comingUp, let h = heightConstraint?.constant else { return }
@@ -359,7 +391,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         hasAppeared = true
         syncHeight()   // the traits or the width changed while it came up
         comingUp = false; setContentVisible(true)
-        LaunchRecorder.shown(fullAccess: hasFullAccess)
+        LaunchRecorder.shown(fullAccess: hasFullAccess, layouts: waiting?.layouts ?? 0)
+        waiting = nil
         // the suggestion models, paged in now the keyboard is up; the strip uses them from then on (SuggestLM.warmUp)
         HangWatch.at("suggest models")
         SuggestLM.warmUp(vietnameseFirst: driver.language == 1) { [weak self] in self?.scheduleSuggestions() }

@@ -1,21 +1,26 @@
 import XCTest
 
 /// HangWatch (Keyboard/HangWatch.swift): a main thread that doesn't answer for a second is reported once, with the step
-/// it was at, and again when it comes back; a process iOS put to sleep isn't a hang.
+/// it was at, and again when it comes back; a process iOS put to sleep isn't a hang, but its sleep is noted (Z).
 final class HangWatchTests: XCTestCase {
     private var reports: [String] = []
     private var pending: [(TimeInterval) -> Void] = []   // the main thread's answers, run when the test says so
     private var saved: ((Bool, String, Int) -> Void)!
+    private var sleeps: [String] = []
+    private var savedSlept: ((String, Int) -> Void)!
 
     override func setUp() {
         super.setUp()
         saved = HangWatch.report
         HangWatch.report = { [unowned self] stuck, step, ms in reports.append("\(stuck ? "stuck" : "back") \(step) \(ms)") }
+        savedSlept = HangWatch.slept
+        HangWatch.slept = { [unowned self] step, ms in sleeps.append("\(step) \(ms)") }
         HangWatch.reset()
     }
 
     override func tearDown() {
         HangWatch.report = saved
+        HangWatch.slept = savedSlept
         HangWatch.reset()
         super.tearDown()
     }
@@ -57,5 +62,14 @@ final class HangWatchTests: XCTestCase {
         XCTAssertEqual(reports, [])
         answer(at: 160.3)
         XCTAssertEqual(reports, [])
+        XCTAssertEqual(sleeps, ["start 60000"])   // Z: how long, at which step
+    }
+
+    func testOnTimeTicksAreNoSleep() {
+        HangWatch.at("appearing")
+        for i in 0..<20 { let t = 100 + Double(i) * 0.25; tick(t); answer(at: t + 0.01) }
+        XCTAssertEqual(sleeps, [])
+        tick(106.5)   // 1.75 s late
+        XCTAssertEqual(sleeps, ["appearing 1750"])
     }
 }
