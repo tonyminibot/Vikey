@@ -74,6 +74,7 @@ int vRestoreIfWrongSpelling = 1, vFixRecommendBrowser = 1, vUseSmartSwitchKey = 
 int vAutoSwitchByTyping = 1, vPerformLayoutCompat = 0;
 
 NSNotificationName const VikeyLanguageDidChangeNotification = @"VikeyLanguageDidChange";
+NSNotificationName const VikeyFocusedAppDidChangeNotification = @"VikeyFocusedAppDidChange";
 
 static void VKLanguageChanged(BOOL rememberForContext);
 
@@ -182,6 +183,15 @@ extern "C" {
     // the browser's AppleScript dictionary, read off the main thread so a busy browser can
     // never stall the event tap.
     NSString* _siteHost = nil;                 // host of the active tab, nil if not a browser
+    static NSString* _lastSiteApp = nil;       // the browser the last tab lookup was for...
+    static NSString* _lastSiteHost = nil;      // ...and its host, kept while another app (a launcher) has the keys
+    static unsigned _siteVisit = 0;            // bumped on every app change: a tab lookup only answers for its own visit
+    static BOOL _siteHostGuessed = NO;         // _siteHost is _lastSiteHost, not yet confirmed by this visit's lookup
+    // A language switch made while the host was a guess: held for that browser, then saved for the host the first
+    // lookup started in that visit or later finds (a lookup from before it read an older tab).
+    static NSString* _heldSwitchApp = nil;     // nil: nothing held
+    static unsigned _heldSwitchVisit = 0;
+    static int _heldSwitchLanguage = 0;
     static dispatch_queue_t _siteQueue;
     static NSTimer* _siteTimer;
     static BOOL _siteCheckPending = NO;
@@ -211,18 +221,21 @@ extern "C" {
     }
 
     /// The key smart switch uses: bundle id, plus "|host" for a browser tab with a website open.
-    static string SmartSwitchContextKey() {
-        NSString* k = _frontMostApp;
-        if (_siteHost.length > 0) k = [NSString stringWithFormat:@"%@|%@", _frontMostApp, _siteHost];
+    static string SiteContextKey(NSString* app, NSString* host) {
+        NSString* k = host.length > 0 ? [NSString stringWithFormat:@"%@|%@", app, host] : app;
         return string(k.UTF8String);
     }
+    static string SmartSwitchContextKey() { return SiteContextKey(_frontMostApp, _siteHost); }
 
     void OnSiteChanged(void);
+    void saveSmartSwitchKeyData(void);
+    int VKFrontAppExcluded(void);
+    void ApplySmartSwitch(void);
 
     /// Asks the frontmost browser for its active tab's host, then reports a change on the main thread.
     void CheckBrowserSite() {
-        if (!PerSiteEnabled() || _siteCheckPending) return;
-        NSString* bundle = [[NSWorkspace sharedWorkspace] frontmostApplication].bundleIdentifier;
+        if (!PerSiteEnabled() || _siteCheckPending || VKFrontAppExcluded()) return;   // no site memory in an excluded app
+        NSString* bundle = _frontMostApp;   // not the frontmost app: a launcher panel over the browser has the keys
         NSString* script = bundle ? BrowserScripts()[bundle] : nil;
         if (script == nil) {
             if (_siteHost != nil) { _siteHost = nil; }
@@ -230,6 +243,7 @@ extern "C" {
         }
         if (_siteQueue == nil) _siteQueue = dispatch_queue_create("vikey.site", DISPATCH_QUEUE_SERIAL);
         _siteCheckPending = YES;
+        unsigned visit = _siteVisit;
         dispatch_async(_siteQueue, ^{
             NSDictionary* err = nil;
             NSAppleEventDescriptor* r = [[[NSAppleScript alloc] initWithSource:script] executeAndReturnError:&err];
@@ -243,8 +257,21 @@ extern "C" {
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 _siteCheckPending = NO;
-                // Still the same browser in front? Otherwise the result no longer applies.
-                if (![[[NSWorkspace sharedWorkspace] frontmostApplication].bundleIdentifier isEqualToString:bundle]) return;
+                // A held switch is for the tab this lookup found, even if the keys have left the browser since.
+                if ([_heldSwitchApp isEqualToString:bundle] && visit >= _heldSwitchVisit) {
+                    _heldSwitchApp = nil;
+                    if ([_lastSiteApp isEqualToString:bundle]) _lastSiteHost = host;
+                    setAppInputMethodStatus(SiteContextKey(bundle, host), _heldSwitchLanguage);
+                    saveSmartSwitchKeyData();
+                }
+                // Another app, or another visit to this browser, since the lookup started: the answer is old.
+                if (visit != _siteVisit || ![bundle isEqualToString:_frontMostApp]) {
+                    CheckBrowserSite();   // this visit's own lookup, if the old one held it up
+                    return;
+                }
+                _lastSiteApp = bundle;
+                _lastSiteHost = host;
+                _siteHostGuessed = NO;
                 BOOL changed = !((host == nil && _siteHost == nil) || [host isEqualToString:_siteHost]);
                 if (changed) { _siteHost = host; OnSiteChanged(); }
             });
@@ -253,7 +280,7 @@ extern "C" {
 
     /// Polls once a second while a supported browser is in front (tab switches don't notify).
     void UpdateSiteWatcher() {
-        NSString* bundle = [[NSWorkspace sharedWorkspace] frontmostApplication].bundleIdentifier;
+        NSString* bundle = _frontMostApp;
         BOOL browser = PerSiteEnabled() && bundle != nil && BrowserScripts()[bundle] != nil;
         if (!browser) {
             [_siteTimer invalidate]; _siteTimer = nil; _siteHost = nil;
@@ -472,9 +499,77 @@ extern "C" {
         vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
     }
     
+    /// The app that has keyboard focus, or nil if Accessibility can't tell. A launcher panel (Raycast, Alfred) takes
+    /// the keys without becoming the frontmost app, and macOS sends no app activation for it.
+    static NSString* FocusedAppBundle() {
+        static AXUIElementRef systemWide = AXUIElementCreateSystemWide();
+        AXUIElementSetMessagingTimeout(systemWide, 0.05);   // asked from the event tap: never wait on a hung app
+        CFTypeRef app = NULL;
+        if (AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute, &app) != kAXErrorSuccess) return nil;
+        pid_t pid = 0;
+        AXUIElementGetPid((AXUIElementRef)app, &pid);
+        CFRelease(app);
+        return [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier;
+    }
+
+    // ---- Launcher panels ------------------------------------------------------------------
+    // While the keys go to an app that isn't the frontmost one (Raycast's panel over Finder), Vikey listens to that
+    // app's Accessibility notifications. Closing the panel destroys its window (measured: about 20 ms after Esc, with
+    // the focus already back), so the language follows at once instead of on the next key. Nothing is watched
+    // while the keys are in the frontmost app.
+    static AXObserverRef _launcherObserver = NULL;
+    static pid_t _launcherPID = 0;
+
+    static void CheckFocusedApp(void);
+
+    static void LauncherChanged(AXObserverRef, AXUIElementRef, CFStringRef, void*) { CheckFocusedApp(); }
+
+    static void StopWatchingLauncher() {
+        if (_launcherObserver == NULL) return;
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(_launcherObserver), kCFRunLoopCommonModes);
+        CFRelease(_launcherObserver);
+        _launcherObserver = NULL;
+        _launcherPID = 0;
+    }
+
+    /// Called after every app change: watch the app that has the keys if it isn't the frontmost app.
+    static void UpdateLauncherWatch() {
+        NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+        // A Vikey window in front keeps the app typed in before it as _frontMostApp: that's not a launcher.
+        NSRunningApplication* keys = [_frontMostApp isEqualToString:front.bundleIdentifier] ||
+                                     [front.bundleIdentifier isEqualToString:VIKEY_BUNDLE] ? nil
+            : [NSRunningApplication runningApplicationsWithBundleIdentifier:_frontMostApp].firstObject;
+        pid_t pid = keys.processIdentifier;
+        if (pid == _launcherPID) return;
+        StopWatchingLauncher();
+        if (pid <= 0) return;
+        AXObserverRef observer = NULL;
+        if (AXObserverCreate(pid, LauncherChanged, &observer) != kAXErrorSuccess) return;
+        AXUIElementRef app = AXUIElementCreateApplication(pid);
+        for (CFStringRef n : {kAXUIElementDestroyedNotification, kAXFocusedWindowChangedNotification,
+                              kAXApplicationHiddenNotification, kAXApplicationDeactivatedNotification})
+            AXObserverAddNotification(observer, app, n, NULL);
+        CFRelease(app);
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
+        _launcherObserver = observer;
+        _launcherPID = pid;
+    }
+
+    /// Keys now go to another app than the one Vikey last saw, with no app activation (a launcher panel opened or
+    /// closed): run the app change. From the event tap, before the key; from a launcher notification, at once.
+    static void CheckFocusedApp() {
+        NSString* focused = FocusedAppBundle();
+        if (!focused || [focused isEqualToString:VIKEY_BUNDLE] || [focused isEqualToString:_frontMostApp]) return;
+        [VikeyCore frontmostAppChanged];
+        // The menu bar's per-app row names the app in front; after the key, so the key isn't held up.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:VikeyFocusedAppDidChangeNotification object:nil];
+        });
+    }
+
     void queryFrontMostApp() {
         NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];
-        NSString* bundleId = front.bundleIdentifier;
+        NSString* bundleId = FocusedAppBundle() ?: front.bundleIdentifier;
         if (bundleId != nil && [bundleId isEqualToString:VIKEY_BUNDLE]) return; // our own windows: keep the app being typed in
         _frontMostApp = bundleId ?: (front.localizedName ?: @"UnknownApp");
     }
@@ -553,10 +648,19 @@ extern "C" {
 
     void OnActiveAppChanged() { //use for smart switch key; improved on Sep 28th, 2019
         queryFrontMostApp();
-        _siteHost = nil;          // the new app's tab is looked up below; until then use the app key
+        // Back in the browser last looked up (a launcher closed, or ⌘Tab): its tab is almost always the same, so its
+        // site applies to the first key; the lookup below corrects it if the tab changed.
+        _siteHost = PerSiteEnabled() && [_frontMostApp isEqualToString:_lastSiteApp] ? _lastSiteHost : nil;
+        _siteHostGuessed = _siteHost != nil;
         ResetEnglishWord(true);
         _autoFixUndo.active = false;
         ApplySmartSwitch();
+        // A switch still held for this browser is the user's latest choice here: it beats the remembered site.
+        if ([_heldSwitchApp isEqualToString:_frontMostApp] && vLanguage != _heldSwitchLanguage) {
+            vLanguage = _heldSwitchLanguage;
+            VKLanguageChanged(NO);
+            startNewSession();
+        }
         UpdateSiteWatcher();
     }
 
@@ -584,9 +688,20 @@ extern "C" {
     void OnInputMethodChanged() {
         ResetEnglishWord(true);   // switched from the menu or the control panel: nothing to look back on
         if (vUseSmartSwitchKey) {
-            queryFrontMostApp();
+            // Accessibility can't tell where the keys go for a moment while a launcher opens or closes: keep the app
+            // the event tap last saw, not the frontmost app behind the launcher. One read, so it can't change its mind.
+            NSString* focused = FocusedAppBundle();
+            if (focused && ![focused isEqualToString:VIKEY_BUNDLE]) _frontMostApp = focused;
             UpdateFrontExcluded();
             if (_frontExcluded) return;   // no language memory inside an excluded app (it would apply after un-excluding)
+            // The site is only a guess until the tab lookup answers: the tab may have changed while a launcher had
+            // the keys. Save the switch for the site the lookup finds.
+            if (_siteHostGuessed) {
+                _heldSwitchApp = _frontMostApp;
+                _heldSwitchVisit = _siteVisit;
+                _heldSwitchLanguage = vLanguage;
+                return;
+            }
             setAppInputMethodStatus(SmartSwitchContextKey(), vLanguage);
             saveSmartSwitchKeyData();
         }
@@ -1233,6 +1348,10 @@ extern "C" {
         _proxy = proxy;
         ForgetPerKeyState();
 
+        // A launcher panel (Raycast, Alfred) opened or closed without an app activation: catch it before this key
+        // is typed or switches the language.
+        if (type == kCGEventKeyDown || type == kCGEventFlagsChanged) CheckFocusedApp();
+
         _flag = CGEventGetFlags(event);
         _keycode = (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
         
@@ -1538,12 +1657,14 @@ static void StopTap(CFMachPortRef* tap, CFRunLoopSourceRef* source) {
 }
 
 + (void)frontmostAppChanged {
+    _siteVisit++;   // excluded apps too: a tab lookup started before this belongs to the app before
     TLAppChanged();
     OnFocusChanged();
     if (!_inited) return;
     RequestNewSession();
     OnAppForExclusion();
     if (vUseSmartSwitchKey && !_frontExcluded) OnActiveAppChanged();   // no language memory inside an excluded app
+    UpdateLauncherWatch();
 }
 
 + (BOOL)autoSwitchEnabledForFrontApp { return VKAutoSwitchForFrontApp() != 0; }
