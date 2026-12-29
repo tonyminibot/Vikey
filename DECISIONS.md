@@ -5,6 +5,24 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 78. Per-app memory follows the app that has the keys, not the frontmost app (Mac)
+
+**Status:** Proposed (pull request #194, issue #193). Not in a build yet.
+
+**Problem.** Raycast's panel (⌘Space) takes the keys without activating Raycast: Finder, or whatever was in front, stays the frontmost app, and macOS posts no app activation when the panel opens or closes. Vikey followed the frontmost app, so the panel got the language of the app behind it, and a switch in the panel was saved for that app. Alfred and Spotlight open their panels the same way.
+
+**Decision.**
+- The app Vikey types in is the one Accessibility says has keyboard focus (`kAXFocusedApplicationAttribute`). When Accessibility gives no answer, it is the frontmost app, as before.
+- Each key down and modifier change checks it, before the key is typed or the hotkey switches. A change runs the same steps as an app activation: language memory, excluded apps, auto switch per app.
+- While the keys go to an app that isn't the frontmost one (a launcher panel), Vikey listens to that app's Accessibility notifications. Closing the panel destroys its window (measured on Raycast: about 20 ms after Esc, with the focus already back), so the language of the app behind comes back at once, not on the next key. Esc, Return and a click all close it the same way. Nothing is watched while the keys are in the frontmost app; a launcher that sends no notification switches on the next key, as before.
+- A language switch while Accessibility gives no answer (a launcher opening or closing) is saved for the app Vikey last saw, not for the frontmost app behind the launcher. The switch reads Accessibility once, so a second read failing can't move it to that app.
+- Cost: about 150 µs per key on an M-series Mac (median; p99 234 µs). A 50 ms messaging timeout keeps a hung app from stalling typing.
+- The first key right after ⌘Space: from 50 ms on, Accessibility reported Raycast for the first key (9 of 9 tries). Sooner than that, Raycast often doesn't have the keys yet: the key reaches the app behind it, and Accessibility reports that app or nothing. Either way the key is typed in that app's language.
+- Per-site memory follows the same app: Raycast over Chrome is Raycast, not Chrome's tab. Back in the browser it last looked up (a launcher closed, or ⌘Tab), Vikey uses that tab's site straight away instead of the browser's own language until the tab lookup answers. The tab rarely changes while another app has the keys (a link opened from another app is the exception), and the lookup still runs and corrects it. A language switch made before the lookup answers is saved for the site the lookup finds, not for the remembered one. Each app change starts a new visit, excluded apps included: a lookup answers only for its own visit and only while that browser has the keys, so a slow lookup from before a trip to a launcher can't take a later switch or set another app's site. A switch made on a guessed host stays held for that browser until a lookup from its visit or a later one saves it, and the browser uses it on the way back in the meantime.
+- Spotlight's panel now gets its own remembered language, like Raycast.
+
+**Tests.** `Tools/macos/focused_app_language.mm` (run by `Tools/macos/check.sh`): Finder stays frontmost while only the focused app changes. Switching in Raycast leaves Finder's language alone, Raycast keeps its own, and when Accessibility can't tell, the last app stays, for typing and for a switch. With per-site memory, the first key back in Chrome after Raycast uses the site's language, and a switch made before the tab lookup answers goes to the tab it finds.
+
 ## 77. Email, web and Twitter fields get the usual keyboard
 
 **Status:** Agreed (2026-12-17, Tony): iOS and Android, branch ios-plain-fields.
