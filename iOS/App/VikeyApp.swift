@@ -1,9 +1,19 @@
 import SwiftUI
+import Security
 
 @main
 struct VikeyApp: App {
     init() {
         VKSettings.register()
+        Self.forgetVoiceKey()
+    }
+
+    /// Voice input is gone (D79), and with it the only way to delete the OpenAI key it kept: delete it here.
+    /// Only that one Keychain item; nothing happens when there is none.
+    static func forgetVoiceKey() {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: "com.devuap.vikey.openai", kSecAttrAccount as String: "api-key"]
+        SecItemDelete(q as CFDictionary)
     }
     var body: some Scene {
         WindowGroup { RootView() }

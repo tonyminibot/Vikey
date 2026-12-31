@@ -15,6 +15,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 - No mic in the keyboard's suggestion strip, no Voice section in Settings, no voice screen in the app.
 - No Vikey Voice plans in the app. The app no longer asks for the microphone, and no longer runs audio in the background.
 - No OpenAI key box. The app and the keyboard no longer talk to OpenAI or voice.vikey.app.
+- A saved OpenAI key is deleted from the Keychain when the new app opens (nothing else is touched).
 - Full Access is now only for haptics. The intro says so.
 - Phones that had voice input on: the old setting is ignored. The strip shows only when suggestions or auto-correct are on.
 
