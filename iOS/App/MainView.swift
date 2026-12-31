@@ -16,6 +16,7 @@ struct MainView: View {
     @AppStorage(VKSettings.Key.suggestions, store: VKSettings.defaults) private var suggestions = true
     @AppStorage(VKSettings.Key.autoCorrect, store: VKSettings.defaults) private var autoCorrect = true
     @AppStorage(VKSettings.Key.glassKeys, store: VKSettings.defaults) private var glassKeys = false
+    @AppStorage(VKSettings.Key.numberRow, store: VKSettings.defaults) private var numberRow = false
     @AppStorage("didOnboard") private var didOnboard = true
     @State private var added = KeyboardStatus.isAdded
     @State private var sample = ""
@@ -92,6 +93,7 @@ struct MainView: View {
                     if #available(iOS 26, *) {
                         Toggle(isOn: $glassKeys) { Tip("Phím kính", "Các phím trong như kính (Liquid Glass), như các nút của iOS 26. Tắt đi để dùng phím trắng như bàn phím của iPhone.") }
                     }
+                    Toggle(isOn: $numberRow) { Tip("Hàng số", "Hiện các phím số từ 1 đến 0 phía trên các chữ cái. Bàn phím cao thêm một hàng.") }
                     Toggle(isOn: $doubleSpace) { Tip("Phím tắt dấu chấm", "Chạm nhanh hai lần phím cách để thêm dấu chấm và một khoảng trắng.") }
                 }
                 if debugMenu { debugSection }
