@@ -185,7 +185,7 @@ final class KeyboardView: UIView {
     }
     private var splitOn: Bool { Self.splitPref && showsMore }
     /// What the keys were made for (the Duo's key order, split): a change remakes them.
-    private var layoutStyle: Int { (duo != nil ? 1 : 0) + (splitOn ? 2 : 0) }
+    private var layoutStyle: Int { (duo != nil ? 1 : 0) + (splitOn ? 2 : 0) + (showsNumberRow ? 4 : 0) }
     private var builtStyle = -1
     /// Split: the right block's keys are this far right of where they'd be in one block (touches on them count from
     /// there, for the fat-finger and auto-correct models), and everything right of `splitMid` is in the right block.
@@ -203,6 +203,13 @@ final class KeyboardView: UIView {
 
     /// Settings › Glass keys (iOS 26 and later).
     static var glassKeys = false
+    /// Settings › Number row: 1 to 0 above the letters (Tony, 2026-12-31). The keyboard is a row taller on every page,
+    /// so it keeps one height: the 123 and #+= pages spread their rows over it.
+    static var numberRow = false
+    /// The number row counts in the keyboard's height (not in emoji search: the search field has its own layout).
+    static var numberRowInHeight: Bool { numberRow && searchTop == nil }
+    /// The letters page shows the number row.
+    private var showsNumberRow: Bool { Self.numberRowInHeight && layer_ == .letters }
     static let pillH: CGFloat = 38
     static let barH: CGFloat = 44
     /// The corner of the glass iOS puts the keyboard in (measured, iOS 26.5: 80 px at 3x). Anything in a corner
@@ -251,7 +258,7 @@ final class KeyboardView: UIView {
     }
     static func keyboardHeight(compactHeight: Bool, width: CGFloat? = nil) -> CGFloat {
         let m = metrics(compactHeight: compactHeight, width: width)
-        return m.top + 3 * m.pitch + m.keyH + m.bottom
+        return m.top + 3 * m.pitch + m.keyH + m.bottom + (numberRowInHeight ? m.pitch : 0)
     }
     private var compactHeight: Bool { traitCollection.verticalSizeClass == .compact }
     /// The width the keys are laid out in: the keyboard's, or less where touches don't reach (`reach`).
@@ -280,7 +287,10 @@ final class KeyboardView: UIView {
 
     // MARK: layout
 
-    private func rowKinds() -> [[KeyKind]] { rowLayout().map { $0.left + $0.right } }
+    private func rowKinds() -> [[KeyKind]] {
+        let rows = rowLayout().map { $0.left + $0.right }
+        return showsNumberRow ? ["1234567890".map { .char(String($0)) }] + rows : rows
+    }
     /// Each row's keys. Split: the left block's and the right block's, like Apple's split keyboard: G and V on both
     /// halves, "?" on both on the 123 and #+= pages, a space bar on each side.
     private func rowLayout() -> [(left: [KeyKind], right: [KeyKind])] {
@@ -409,10 +419,15 @@ final class KeyboardView: UIView {
         var m = Self.metrics(compactHeight: compactHeight, width: width)
         // less height than the rows need (iOS kept the folded Duo's height when it opened under the keyboard): the
         // rows close up to fit, so the bottom one, with the space bar, is never cut off (a Duo user, 2026-12-14)
-        let rowsH = 3 * m.pitch + m.keyH
+        let rowsH = (showsNumberRow ? 4 : 3) * m.pitch + m.keyH
         if bounds.height > 0, m.top + rowsH > bounds.height + 0.5 {
             let f = max(0.5, (bounds.height - m.top - m.bottom) / rowsH)
             m.pitch *= f; m.keyH *= f
+        } else if bounds.height > 0, Self.numberRowInHeight, !showsNumberRow, layer_ != .numpad {
+            // the number row is on and this page (123, #+=) has none: its rows grow to fill the same height, so the
+            // keyboard doesn't change height between pages
+            let f = min(1.4, (bounds.height - m.top - m.bottom) / rowsH)
+            if f > 1 { m.pitch *= f; m.keyH *= f }
         }
         if fontsWide != wide { setFonts(); refreshLabels() }   // the Duo folded or opened: the labels' sizes too
         // measured on the iOS 26.5 system keyboard at 402 and 440 pt (Tony: same sizes as the system keyboard):
@@ -421,7 +436,7 @@ final class KeyboardView: UIView {
         let wide = self.wide, side = Self.side(width, compactHeight: compactHeight), gap = Self.gap(width, compactHeight: compactHeight)
         let key = (W - 2 * side - 9 * gap) / 10
         func lerp(_ at402: CGFloat, _ at440: CGFloat) -> CGFloat { at402 + (W - 402) * (at440 - at402) / 38 }
-        let rows = rowKinds()
+        let rows = rowLayout().map { $0.left + $0.right }   // without the number row: it's added below
         var frames: [CGRect] = []
         if layer_ == .numpad {   // 3 × 4, the whole height, like the system number pad
             let g = 6 * s, top: CGFloat = 8, bottomPad: CGFloat = 4
@@ -498,6 +513,14 @@ final class KeyboardView: UIView {
                 }
             }
         }
+        }
+        if showsNumberRow, frames.count >= 10 {
+            // the number row takes the top row's place, with its keys (Q to P, split: QWERT and YUIOP) one above each
+            // digit; every other key moves down a row. The VI/EN pill stays in the strip's corner.
+            let kinds = rows.flatMap { $0 }
+            let numbers = Array(frames.prefix(10))
+            for i in frames.indices where !(kinds[i] == .language && langTop) { frames[i].origin.y += m.pitch }
+            frames = numbers + frames
         }
         let dh = Self.diagH(compactHeight: compactHeight)
         diagLabel.frame = CGRect(x: 8, y: 2, width: W - 16, height: max(dh - 4, 20))
@@ -938,6 +961,7 @@ final class KeyboardView: UIView {
         // space, as on Apple's keyboard (Tony: "thank you" came out "thanknyou")
         if layer_ == .letters, case .char(let ch) = k, ch.count == 1, p.y > c.frame.maxY,
            let sp = keys.first(where: { $0.def.kind == .space && !$0.view.isHidden })?.view,
+           sp.frame.minY - c.frame.maxY < c.frame.height / 2,   // the row right above it (not the number row)
            p.y < sp.frame.minY, p.x >= sp.frame.minX, p.x <= sp.frame.maxX, wordEnds?(ch) == true {
             return (sp, .space)
         }

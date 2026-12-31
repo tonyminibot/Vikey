@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "vi",
   "strings": {
+    "Hàng số": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number row"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hàng số"
+          }
+        }
+      }
+    },
+    "Hiện các phím số từ 1 đến 0 phía trên các chữ cái. Bàn phím cao thêm một hàng.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the number keys 1 to 0 above the letters. The keyboard gets one row taller."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện các phím số từ 1 đến 0 phía trên các chữ cái. Bàn phím cao thêm một hàng."
+          }
+        }
+      }
+    },
     "Bộ gõ thông thường": {
       "localizations": {
         "en": {

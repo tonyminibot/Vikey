@@ -55,6 +55,7 @@ fun MainScreen(onReviewOnboarding: () -> Unit, onAcknowledgements: () -> Unit) {
     var restore by remember { pref(Settings.RESTORE_IF_INVALID) }
     var autoCap by remember { pref(Settings.AUTO_CAPITALIZE) }
     var doubleSpace by remember { pref(Settings.DOUBLE_SPACE_PERIOD) }
+    var numberRow by remember { pref(Settings.NUMBER_ROW) }
     var haptics by remember { pref(Settings.HAPTICS) }
     var diagnostics by remember { pref(Settings.DIAGNOSTICS) }
     var suggestions by remember { pref(Settings.SUGGESTIONS) }
@@ -161,6 +162,7 @@ fun MainScreen(onReviewOnboarding: () -> Unit, onAcknowledgements: () -> Unit) {
                 ToggleRow(R.string.autocorrect, R.string.autocorrect_tip, autoCorrect) { autoCorrect = it; save(Settings.AUTO_CORRECT, it) }
                 ToggleRow(R.string.autocap, R.string.autocap_tip, autoCap) { autoCap = it; save(Settings.AUTO_CAPITALIZE, it) }
                 ToggleRow(R.string.haptics, R.string.haptics_tip, haptics) { haptics = it; save(Settings.HAPTICS, it) }
+                ToggleRow(R.string.number_row, R.string.number_row_tip, numberRow) { numberRow = it; save(Settings.NUMBER_ROW, it) }
                 ToggleRow(R.string.double_space, R.string.double_space_tip, doubleSpace, last = true) { doubleSpace = it; save(Settings.DOUBLE_SPACE_PERIOD, it) }
             }
             Spacer(Modifier.height(16.dp))

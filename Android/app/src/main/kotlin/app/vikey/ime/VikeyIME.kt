@@ -115,8 +115,8 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
                 textReplacements = i.getStringExtra("replace")!!.split(";").filter { "=" in it }.associate { val (k, v) = it.split("=", limit = 2); k.lowercase() to v }
             }
             fun set(extra: String, key: String) { if (i.hasExtra(extra)) Settings.prefs(c).edit().putBoolean(key, i.getBooleanExtra(extra, true)).commit() }
-            set("autocap", Settings.AUTO_CAPITALIZE); set("autocorrect", Settings.AUTO_CORRECT); set("suggestions", Settings.SUGGESTIONS)
-            if ((i.hasExtra("autocap") || i.hasExtra("autocorrect") || i.hasExtra("suggestions")) && ::keyboard.isInitialized) { loadSettings(); updateAutoShift(lastContext ?: "") }
+            set("autocap", Settings.AUTO_CAPITALIZE); set("autocorrect", Settings.AUTO_CORRECT); set("suggestions", Settings.SUGGESTIONS); set("numberrow", Settings.NUMBER_ROW)
+            if ((i.hasExtra("autocap") || i.hasExtra("autocorrect") || i.hasExtra("suggestions") || i.hasExtra("numberrow")) && ::keyboard.isInitialized) { loadSettings(); updateAutoShift(lastContext ?: "") }
             // the tap model off measures the engine's pick alone; nudges on demand (tests and screenshots)
             if (i.hasExtra("tapmodel")) KeyboardView.tapModelOn = i.getBooleanExtra("tapmodel", true)
             if (i.hasExtra("nudgeEnglish")) NudgeView.englishForTests = i.getBooleanExtra("nudgeEnglish", false)
@@ -262,6 +262,7 @@ class VikeyIME : InputMethodService(), KeyboardView.Listener, EmojiKeyboardView.
         suggestionsOn = b(Settings.SUGGESTIONS)
         autoCorrectOn = b(Settings.AUTO_CORRECT)
         KeyboardView.barOn = suggestionsOn || autoCorrectOn
+        KeyboardView.numberRow = b(Settings.NUMBER_ROW)   // the keys and the height follow in applyHeight()
         Diag.on = b(Settings.DIAGNOSTICS)
         keyboard.diagnostics = if (Diag.on) str(R.string.diag_hint) else null
         keyboard.haptics = haptics
