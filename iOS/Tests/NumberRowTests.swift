@@ -116,6 +116,18 @@ final class NumberRowTests: XCTestCase {
         }
     }
 
+    /// A touch just under a digit types the digit: the space-after-a-word rule is for the row right above the space
+    /// bar (a touch just under B still gives the space).
+    func testDigitsDontTypeSpace() throws {
+        KeyboardView.numberRow = true
+        KeyboardView.tapModelOn = false; defer { KeyboardView.tapModelOn = true }
+        let kb = keyboard()
+        kb.wordEnds = { _ in true }
+        let five = try XCTUnwrap(all(kb, "5").first), b = try XCTUnwrap(all(kb, "b").first)
+        XCTAssertEqual(kb.key(at: CGPoint(x: five.midX, y: five.maxY + 2))?.kind, .char("5"))
+        XCTAssertEqual(kb.key(at: CGPoint(x: b.midX, y: b.maxY + 2))?.kind, .space)
+    }
+
     /// Emoji search lays the letters out under its field: no number row there, nor in its height.
     func testNotInEmojiSearch() {
         KeyboardView.numberRow = true

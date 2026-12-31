@@ -961,6 +961,7 @@ final class KeyboardView: UIView {
         // space, as on Apple's keyboard (Tony: "thank you" came out "thanknyou")
         if layer_ == .letters, case .char(let ch) = k, ch.count == 1, p.y > c.frame.maxY,
            let sp = keys.first(where: { $0.def.kind == .space && !$0.view.isHidden })?.view,
+           sp.frame.minY - c.frame.maxY < c.frame.height / 2,   // the row right above it (not the number row)
            p.y < sp.frame.minY, p.x >= sp.frame.minX, p.x <= sp.frame.maxX, wordEnds?(ch) == true {
             return (sp, .space)
         }

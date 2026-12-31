@@ -234,6 +234,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private fun rebuild() {
         keys = rowKinds().flatten().map { Key(it) }
         builtNumberRow = showsNumberRow
+        cancelHold()   // the held key is gone (a Backspace repeat would go on after the finger lifts)
         touchKey = null; popupKey = null; alternatesFor = null
         layoutKeys()
         invalidate()
@@ -547,7 +548,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         // space, as on Apple's keyboard (Tony: "thank you" came out "thanknyou")
         if (layer == Layer.LETTERS && k is KeyKind.Char && k.c.length == 1 && y > c.frame.bottom) {
             val sp = keys.firstOrNull { it.kind == KeyKind.Space }
-            if (sp != null && y < sp.frame.top && x >= sp.frame.left && x <= sp.frame.right && wordEnds?.invoke(k.c) == true) return sp
+            // the row right above the space bar only (not the number row, nor the gaps between upper rows)
+            if (sp != null && sp.frame.top - c.frame.bottom < c.frame.height() / 2 && y < sp.frame.top && x >= sp.frame.left && x <= sp.frame.right && wordEnds?.invoke(k.c) == true) return sp
         }
         // only on a letter key: a symbol is never swapped for a letter (Tony: . gave n)
         if (k is KeyKind.Char && k.c.length == 1 && k.c[0].isLetter() && layer == Layer.LETTERS && !keyRects.isEmpty) wordContext?.invoke()?.let { (prefix, vi) ->
