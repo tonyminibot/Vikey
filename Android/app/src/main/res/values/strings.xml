@@ -42,6 +42,8 @@
     <string name="autocap_tip">The first letter of a sentence is capitalized, like the system keyboard.</string>
     <string name="haptics">Haptic feedback</string>
     <string name="haptics_tip">A light tap on every key, like the system keyboard. Vikey never sends anything off your phone.</string>
+    <string name="number_row">Number row</string>
+    <string name="number_row_tip">Show the number keys 1 to 0 above the letters. The keyboard gets one row taller.</string>
     <string name="double_space">“.” shortcut</string>
     <string name="double_space_tip">Double-tap the space bar to insert a period followed by a space.</string>
     <string name="sec_debug">Diagnostics</string>

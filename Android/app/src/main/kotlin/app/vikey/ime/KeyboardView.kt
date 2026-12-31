@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import app.vikey.R
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /** What a key does. */
 sealed class KeyKind {
@@ -125,6 +126,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
         var portraitWidth = 400f
         val tallKeys get() = portraitWidth >= 428
         fun diagH(compact: Boolean) = if (Diag.on) (if (compact) 30f else 40f) else 0f
+        /** Settings › Number row: 1 to 0 above the letters (D80). The keyboard is a row taller on every page, so it
+         *  keeps one height: the 123 and #+= pages spread their rows over it. */
+        var numberRow = false
+        /** The number row counts in the keyboard's height (not in emoji search: the search field has its own layout). */
+        val numberRowInHeight get() = numberRow && searchTop == null
         data class Metrics(val top: Float, val keyH: Float, val pitch: Float, val bottom: Float)
         fun metrics(compact: Boolean): Metrics {
             val keyH = if (tallKeys) 45f else 43f; val pitch = if (tallKeys) 56f else 54f
@@ -136,7 +142,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             return Metrics(11f + extra - (if (barOn) 3f else 0f), keyH, pitch, 3f)
         }
         /** Keyboard height in dp. */
-        fun keyboardHeight(compact: Boolean): Float { val m = metrics(compact); return m.top + 3 * m.pitch + m.keyH + m.bottom }
+        fun keyboardHeight(compact: Boolean): Float { val m = metrics(compact); return m.top + 3 * m.pitch + m.keyH + m.bottom + (if (numberRowInHeight) m.pitch else 0f) }
         /** The height with the strip on, whatever the setting: the emoji keyboard's grid needs that room. */
         fun keyboardHeightWithStrip(compact: Boolean): Float { val on = barOn; barOn = true; return try { keyboardHeight(compact) } finally { barOn = on } }
 
@@ -158,6 +164,9 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private val compactWidth get() = resources.configuration.screenWidthDp < 600
     /** The VI/EN element sits in the strip's corner (Tony picked the pill); the bottom row is the fallback without a strip. */
     private val langTop get() = barOn && searchTop == null && layer != Layer.NUMPAD
+    /** The letters page shows the number row. */
+    private val showsNumberRow get() = numberRowInHeight && layer == Layer.LETTERS
+    private var builtNumberRow = false
     val mark = LangMark(this, d)
     val nudge = NudgeView(this, ctx, d)
 
@@ -195,6 +204,12 @@ class KeyboardView(ctx: Context) : View(ctx) {
     // MARK: layout
 
     private fun rowKinds(): List<List<KeyKind>> {
+        val rows = baseRows()
+        return if (showsNumberRow) listOf("1234567890".map { KeyKind.Char(it.toString()) as KeyKind }) + rows else rows
+    }
+
+    /** The page's rows without the number row. */
+    private fun baseRows(): List<List<KeyKind>> {
         fun chars(s: String) = s.map { KeyKind.Char(it.toString()) as KeyKind }
         // The same row in every text field, email and web addresses too (D77, Tony 2026-12-17: the @ . rows dropped
         // the emoji key, and in address bars a tap meant for the space bar typed a dot); @ . / are on the 123 page.
@@ -218,26 +233,33 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun rebuild() {
         keys = rowKinds().flatten().map { Key(it) }
+        builtNumberRow = showsNumberRow
         touchKey = null; popupKey = null; alternatesFor = null
         layoutKeys()
         invalidate()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { layoutKeys() }
-    fun relayout() { layoutKeys(); invalidate() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { if (builtNumberRow != showsNumberRow) rebuild() else layoutKeys() }
+    /** After a settings or height change; the number row adds or drops keys. */
+    fun relayout() { if (builtNumberRow != showsNumberRow) rebuild() else { layoutKeys(); invalidate() } }
 
     /** Positions in dp, like the iOS points they were measured in. */
     private fun layoutKeys() {
         if (width <= 0) return
         val W = width / d
-        val m = metrics(compact)
+        var m = metrics(compact)
+        // The 123 and #+= pages fill the height the number row adds to the letters page.
+        if (numberRowInHeight && !showsNumberRow && layer != Layer.NUMPAD && height > 0) {
+            val f = min(1.4f, (height / d - m.top - m.bottom) / (3 * m.pitch + m.keyH))
+            if (f > 1) m = m.copy(keyH = m.keyH * f, pitch = m.pitch * f)
+        }
         // measured on the iOS 26.5 system keyboard at 402 and 440 pt: the side margin and the gaps don't scale, the
         // letter keys take the rest; function keys grow with the width
         val s = W / 402
         val side = 6.67f; val gap = 6f
         val key = (W - 2 * side - 9 * gap) / 10
         fun lerp(at402: Float, at440: Float) = at402 + (W - 402) * (at440 - at402) / 38
-        val rows = rowKinds()
+        val rows = baseRows()   // the number row is added below
         val frames = ArrayList<RectF>()
         val dh = diagH(compact)
         if (layer == Layer.NUMPAD) {   // 3 × 4, the whole height, like the system number pad
@@ -289,6 +311,12 @@ class KeyboardView(ctx: Context) : View(ctx) {
                     }
                 }
             }
+        }
+        if (showsNumberRow && frames.size >= 10) {   // each digit over its letter; the rest a row lower
+            val kinds = rows.flatten()
+            val numbers = frames.take(10).map { RectF(it) }
+            for (i in frames.indices) if (!(kinds[i] == KeyKind.Language && langTop)) frames[i].offset(0f, m.pitch)
+            frames.addAll(0, numbers)
         }
         letterKeys.clear()
         val letters = ArrayList<Byte>(); val rects = ArrayList<Float>()
