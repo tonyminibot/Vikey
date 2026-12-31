@@ -24,8 +24,6 @@ targets:
       - path: Shared/VKSettings.swift
       - path: Shared/KBLog.swift
       - path: Shared/LaunchLog.swift
-      - path: Shared/Dictation.swift
-      - path: Shared/VoiceRelay.swift
       - path: ../App/Model/Acknowledgements.swift
       - path: ../App/Model/Brand.swift
     dependencies:
@@ -38,9 +36,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: com.devuap.vikey.ios
-            CFBundleURLSchemes: [vikey]   # the keyboard's Vikey mark opens the app; its mic: vikey://dictate
-        NSMicrophoneUsageDescription: "Vikey listens when you tap the mic on the Vikey keyboard and turns your speech into text with OpenAI."
-        UIBackgroundModes: [audio]   # the microphone stays ready for the keyboard after you go back to your app
+            CFBundleURLSchemes: [vikey]   # the keyboard's Vikey mark opens the app
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         CFBundleDevelopmentRegion: en
@@ -147,7 +143,5 @@ schemes:
     build:
       targets:
         Vikey: all
-    run:
-      storeKitConfiguration: StoreKit/VikeyVoice.storekit   # Vikey Voice plans in the simulator / Xcode runs
     test:
       targets: [VikeyTests, VikeyMemoryTests]
