@@ -94,7 +94,6 @@ struct MainView: View {
                     }
                     Toggle(isOn: $doubleSpace) { Tip("Phím tắt dấu chấm", "Chạm nhanh hai lần phím cách để thêm dấu chấm và một khoảng trắng.") }
                 }
-                DictationSettings()
                 if debugMenu { debugSection }
                 Section {
                     Button { KeyboardStatus.openSettings() } label: {

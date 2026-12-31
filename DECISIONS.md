@@ -5,6 +5,20 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 79. Voice input is removed (iOS)
+
+**Status:** Agreed (2026-12-31, Tony). Branch ios-remove-voice.
+
+**User story.** Tony: "Let's completely remove the voice input feature in the Vikey iOS app."
+
+**Decision.**
+- No mic in the keyboard's suggestion strip, no Voice section in Settings, no voice screen in the app.
+- No Vikey Voice plans in the app. The app no longer asks for the microphone, and no longer runs audio in the background.
+- No OpenAI key box. The app and the keyboard no longer talk to OpenAI or voice.vikey.app.
+- A saved OpenAI key is deleted from the Keychain when the new app opens (nothing else is touched).
+- Full Access is now only for haptics. The intro says so.
+- Phones that had voice input on: the old setting is ignored. The strip shows only when suggestions or auto-correct are on.
+
 ## 78. Per-app memory follows the app that has the keys, not the frontmost app (Mac)
 
 **Status:** Proposed (pull request #194, issue #193). Not in a build yet.
