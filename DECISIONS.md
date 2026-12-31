@@ -5,6 +5,18 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 80. Number row (iOS)
+
+**Status:** Agreed (2026-12-31, Tony). Branch ios-number-row.
+
+**User story.** Tony: "I want to have a new option to show the number keys on top in the Vikey keyboard."
+
+**Decision.**
+- New setting in Settings › Keyboard: "Number row" ("Hàng số"). Off by default.
+- On: the letters page shows 1 to 0 above the letters, each digit over its letter (1 over Q … 0 over P). Same size as the letter keys; on the iPhone Duo and the split keyboard it follows the letters' layout.
+- The keyboard is one row taller on every page, so switching pages doesn't change its height. The 123 and #+= pages spread their rows over the taller keyboard (no second row of digits there).
+- Emoji search keeps its own layout: no number row there.
+
 ## 79. Voice input is removed (iOS)
 
 **Status:** Agreed (2026-12-31, Tony). Branch ios-remove-voice.
