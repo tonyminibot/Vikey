@@ -208,7 +208,11 @@ final class KeyboardDictation {
         case .connecting, .listening:
             show = .live(text: s.text, level: s.level, connecting: s.phase == .connecting)
         case .finishing:
-            if finishIn == nil { finishIn = document() }   // stopped from the app: where the user is now
+            if finishIn == nil {   // not Done here: it ended by itself (time limit) or was stopped from the app
+                finishIn = document()   // where the user is now
+                // another field than the mic's (the keyboard stayed up while the user moved): offered, not typed in
+                if let o = origin, let here = finishIn, o != here { offerWhenDone = s.session }
+            }
             show = .finishing(s.text)
         case .done where s.session == offerWhenDone || moved:
             session = 0; timer?.invalidate(); timer = nil

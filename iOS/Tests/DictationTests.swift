@@ -435,6 +435,30 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(inserted(), [])
     }
 
+    /// The keyboard stayed up while the user moved to another field, and the take ended by itself (time limit, or
+    /// stopped from the app): offered there, not typed in. Back in the mic's field it would go in.
+    func testEndedByItselfAfterMovingOnIsOffered() {
+        let app = FakeApp()
+        let (d, _, inserted) = make(app)
+        d.tapMic(fullAccess: true); d.appReady()
+        d.apply(state(21, .listening, "Chào", app))
+        app.field = "field-B"
+        d.apply(state(21, .finishing, "Chào anh", app))
+        d.apply(state(21, .done, "Chào anh.", app))
+        XCTAssertEqual(d.show, .offer("Chào anh."))
+        XCTAssertEqual(inserted(), [])
+    }
+
+    func testEndedByItselfInTheMicsFieldGoesIn() {
+        let app = FakeApp()
+        let (d, _, inserted) = make(app)
+        d.tapMic(fullAccess: true); d.appReady()
+        d.apply(state(22, .listening, "Chào", app))
+        d.apply(state(22, .finishing, "Chào anh", app))
+        d.apply(state(22, .done, "Chào anh.", app))
+        XCTAssertEqual(inserted(), ["Chào anh."])
+    }
+
     /// Moved on to a field iOS gives no identifier: it can't prove it's the same field, so offered too.
     func testMovedOnToAFieldWithoutAnIdentifierIsOffered() {
         let app = FakeApp()

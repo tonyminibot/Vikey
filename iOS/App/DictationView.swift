@@ -109,8 +109,9 @@ struct DictationScreen: View {
                     let r = await OpenAIKey.check(k)
                     checking = false
                     switch r {
+                    case .ok where !OpenAIKey.save(k): keyError = "Không lưu được khoá. Thử lại."
                     case .ok:
-                        OpenAIKey.save(k); key = ""
+                        key = ""
                         if service.offs == offs { service.begin() }   // the microphone may have gone off meanwhile:
                         else { service.clearFailure(.quota) }               // then "Microphone off", key saved
                     case .bad: keyError = "Khoá không đúng. Kiểm tra lại rồi dán lần nữa."
@@ -175,7 +176,7 @@ struct DictationSettings: View {
 
     var body: some View {
         Section {
-            Toggle(isOn: $on) { Tip("Nhập bằng giọng nói", "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi quay lại ứng dụng bạn đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong.") }
+            Toggle(isOn: $on) { Tip("Nhập bằng giọng nói", "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi bạn vuốt về ứng dụng đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong.") }
             if on {
                 if saved == nil {
                     LabeledContent {
@@ -203,7 +204,8 @@ struct DictationSettings: View {
                                 let r = await OpenAIKey.check(k)
                                 checking = false
                                 switch r {
-                                case .ok: OpenAIKey.save(k); saved = OpenAIKey.load(); key = ""; note = "Đã lưu khoá."
+                                case .ok where !OpenAIKey.save(k): note = "Không lưu được khoá. Thử lại."
+                                case .ok: saved = OpenAIKey.load(); key = ""; note = "Đã lưu khoá."
                                 case .bad: note = "Khoá không đúng. Kiểm tra lại rồi dán lần nữa."
                                 case .offline: note = "Không kết nối được OpenAI. Kiểm tra mạng rồi thử lại."
                                 }
@@ -228,6 +230,8 @@ struct DictationSettings: View {
             }
         }
         .onChange(of: on) { _, v in if !v { service.cancel(); service.disarm() } }   // off means off, right away
+        // a key saved on the minutes screen (over this one) shows here too
+        .onReceive(NotificationCenter.default.publisher(for: OpenAIKey.changed)) { _ in saved = OpenAIKey.load() }
         .task(id: on) { if on { await plan.refresh() } }
     }
 }

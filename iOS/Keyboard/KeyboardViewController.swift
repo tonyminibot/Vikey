@@ -207,6 +207,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         refresh()
         HangWatch.at("dictation")
         if KeyboardView.dictationOn, dictationAccess { makeDictation().resume() }   // back from the app that's listening
+        else { dictation?.close() }   // voice input turned off meanwhile (the app cancelled it): no panel left over
         HangWatch.at("haptics")
         if keyboard.haptics { keyboard.feedback.start() }
         if Diag.on { startStallWatch() }
@@ -1292,7 +1293,8 @@ extension KeyboardViewController {
         case .none: break
         }
         // next words only at a plain cursor: with text selected, a tap would replace the selection
-        if selection == nil, wordPrefix.isEmpty, let before = lastContext, before.hasSuffix(" ") {
+        // (only with Word suggestions on: the strip can be up just for the mic)
+        if suggestionsOn, selection == nil, wordPrefix.isEmpty, let before = lastContext, before.hasSuffix(" ") {
             keyboard.suggestions = nextWords(before).map { Suggestion(text: $0, kind: .next) }
             return true
         }

@@ -387,7 +387,8 @@ final class DictationService: ObservableObject {
                     }
                     else if self.hosted, code == 401 || code == 403 { self.fail(.server, detail: "Vikey Voice \(code ?? 0)") }
                     else if code == 401 || code == 403 { self.fail(.badKey) }
-                    else if self.state.phase == .finishing { self.finish() }
+                    // after Done: the text so far goes in, unless the audio never reached OpenAI (as finishDeadline)
+                    else if self.state.phase == .finishing, self.ready || !self.order.isEmpty { self.finish() }
                     else { self.fail(.network, detail: e.localizedDescription) }
                 }
             } }

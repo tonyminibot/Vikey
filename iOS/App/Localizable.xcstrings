@@ -209,6 +209,22 @@
         }
       }
     },
+    "Không lưu được khoá. Thử lại.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the key. Try again."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không lưu được khoá. Thử lại."
+          }
+        }
+      }
+    },
     "Miễn phí": {
       "localizations": {
         "en": {
@@ -273,18 +289,18 @@
         }
       }
     },
-    "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi quay lại ứng dụng bạn đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong.": {
+    "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi bạn vuốt về ứng dụng đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The mic button on the keyboard's suggestion bar. The first time, Vikey opens the app to turn the microphone on (iOS only lets an open app turn it on), then goes back to the app you're typing in. After that the microphone stays ready for 5 minutes, no need to open Vikey again. Needs Full Access. Audio is only sent from when you tap the mic until you tap Done."
+            "value": "The mic button on the keyboard's suggestion bar. The first time, Vikey opens the app to turn the microphone on (iOS only lets an open app turn it on), then you swipe back to the app you're typing in. After that the microphone stays ready for 5 minutes, no need to open Vikey again. Needs Full Access. Audio is only sent from when you tap the mic until you tap Done."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi quay lại ứng dụng bạn đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong."
+            "value": "Nút micro trên thanh gợi ý của bàn phím. Lần đầu, Vikey mở ứng dụng để bật micro (iOS chỉ cho ứng dụng bật micro khi đang mở), rồi bạn vuốt về ứng dụng đang gõ. Sau đó micro sẵn sàng 5 phút, không cần mở lại. Cần Truy cập đầy đủ. Âm thanh chỉ được gửi đi từ lúc bạn chạm micro tới lúc bấm Xong."
           }
         }
       }

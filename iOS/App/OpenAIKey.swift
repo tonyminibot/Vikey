@@ -16,15 +16,20 @@ enum OpenAIKey {
         return k
     }
 
-    /// Saves the key (trimmed); nil or empty deletes it.
-    static func save(_ key: String?) {
+    /// Posted after the key is saved or deleted: every screen that shows it reloads.
+    static let changed = Notification.Name("OpenAIKey.changed")
+
+    /// Saves the key (trimmed); nil or empty deletes it. false: the Keychain refused (nothing is saved).
+    @discardableResult
+    static func save(_ key: String?) -> Bool {
+        defer { NotificationCenter.default.post(name: changed, object: nil) }
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(base as CFDictionary)
-        guard let k = key?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty else { return }
+        let deleted = SecItemDelete(base as CFDictionary)
+        guard let k = key?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty else { return deleted == errSecSuccess || deleted == errSecItemNotFound }
         var add = base
         add[kSecValueData as String] = Data(k.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly   // works in the background
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     enum Check: Equatable { case ok, bad, offline }
@@ -36,8 +41,9 @@ enum OpenAIKey {
         r.timeoutInterval = 15
         guard let (_, resp) = try? await URLSession.shared.data(for: r), let http = resp as? HTTPURLResponse else { return .offline }
         switch http.statusCode {
-        case 200: return .ok
-        case 401, 403: return .bad
+        // 403: a restricted key without the models-list permission; it can still transcribe
+        case 200, 403: return .ok
+        case 401: return .bad
         default: return .offline
         }
     }
