@@ -5,6 +5,17 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 81. Voice input is back (iOS)
+
+**Status:** Agreed (2027-01-01, Tony). Undoes D79. Branch ios-voice-back.
+
+**User story.** Tony: "Let's add back the voice to text feature."
+
+**Decision.**
+- Voice input returns as it was before D79: the mic in the strip, the Voice section in Settings, the voice screen, the Vikey Voice plans, and the option to use your own OpenAI key.
+- D79's key cleanup is removed too: a saved OpenAI key stays.
+- The number row (D80) stays.
+
 ## 80. Number row (iOS, Android)
 
 **Status:** Agreed (2026-12-31, Tony). Branch ios-number-row.
@@ -20,7 +31,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 ## 79. Voice input is removed (iOS)
 
-**Status:** Agreed (2026-12-31, Tony). Branch ios-remove-voice.
+**Status:** Agreed (2026-12-31, Tony); undone by D81 (2027-01-01) before it shipped. Branch ios-remove-voice.
 
 **User story.** Tony: "Let's completely remove the voice input feature in the Vikey iOS app."
 

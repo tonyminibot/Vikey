@@ -96,6 +96,7 @@ struct MainView: View {
                     Toggle(isOn: $numberRow) { Tip("Hàng số", "Hiện các phím số từ 1 đến 0 phía trên các chữ cái. Bàn phím cao thêm một hàng.") }
                     Toggle(isOn: $doubleSpace) { Tip("Phím tắt dấu chấm", "Chạm nhanh hai lần phím cách để thêm dấu chấm và một khoảng trắng.") }
                 }
+                DictationSettings()
                 if debugMenu { debugSection }
                 Section {
                     Button { KeyboardStatus.openSettings() } label: {
