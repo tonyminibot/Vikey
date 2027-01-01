@@ -69,6 +69,10 @@ jobs:
         if: env.CERTUM_OTP != ''
         run: |
           Invoke-WebRequest -Uri https://github.com/Le-Syl21/ssign/releases/download/v0.1.8/ssign-windows-x86_64.zip -OutFile ssign.zip
+          # Pinned: a release asset can be replaced after the tag. Update this hash together with the version above.
+          $want = '89cbac647d19819a1a82645d2254ac51d2b34050835421294584385dadde1298'
+          $got = (Get-FileHash ssign.zip -Algorithm SHA256).Hash
+          if ($got -ne $want) { throw "ssign.zip SHA-256 mismatch: expected $want, got $got" }
           Expand-Archive ssign.zip -DestinationPath ssign
           $exe = (Get-ChildItem ssign -Recurse -Filter ssign.exe | Select-Object -First 1).FullName
           "SSIGN=$exe" >> $env:GITHUB_ENV
