@@ -10,7 +10,7 @@ final class NumberRowTests: XCTestCase {
         KeyboardView.splitPref = false; KeyboardView.langStyle = 1
     }
     override func tearDown() {
-        KeyboardView.numberRow = false; KeyboardView.barOn = false; KeyboardView.splitPref = false
+        KeyboardView.numberRow = false; KeyboardView.barOn = false; KeyboardView.splitPref = false; KeyboardView.dictationOn = false
         KeyboardView.searchTop = nil; KeyboardView.portraitWidthForTests = nil; DuoLayout.screenForTests = nil
         super.tearDown()
     }
@@ -126,6 +126,25 @@ final class NumberRowTests: XCTestCase {
         let five = try XCTUnwrap(all(kb, "5").first), b = try XCTUnwrap(all(kb, "b").first)
         XCTAssertEqual(kb.key(at: CGPoint(x: five.midX, y: five.maxY + 2))?.kind, .char("5"))
         XCTAssertEqual(kb.key(at: CGPoint(x: b.midX, y: b.maxY + 2))?.kind, .space)
+    }
+
+    /// Voice input on: the mic stays in the strip, above the number row, on nothing.
+    func testWithVoiceMic() throws {
+        KeyboardView.barOn = true; KeyboardView.dictationOn = true; KeyboardView.numberRow = true
+        let kb = keyboard()
+        kb.dark = false; kb.languageShort = "VI"; kb.languageTitle = "Tiếng Việt"; kb.layoutIfNeeded()
+        XCTAssertFalse(kb.micButton.isHidden)
+        let one = try XCTUnwrap(all(kb, "1").first), zero = try XCTUnwrap(all(kb, "0").first)
+        XCTAssertLessThanOrEqual(kb.micButton.frame.maxY, one.minY, "the mic is above the digits")
+        XCTAssertLessThanOrEqual(kb.micButton.frame.maxX, kb.bounds.maxX)
+        XCTAssertGreaterThan(kb.micButton.frame.minX, zero.minX - 60, "at the strip's right end")
+        checkKeys(kb, "voice + number row")
+        let img = UIGraphicsImageRenderer(bounds: kb.bounds).image { ctx in
+            UIColor(red: 0.82, green: 0.83, blue: 0.86, alpha: 1).setFill(); ctx.fill(kb.bounds)
+            kb.layer.render(in: ctx.cgContext)
+        }
+        try? FileManager.default.createDirectory(atPath: "/tmp/claude-501/numberrow", withIntermediateDirectories: true)
+        try? img.pngData()?.write(to: URL(fileURLWithPath: "/tmp/claude-501/numberrow/voice_numberrow.png"))
     }
 
     /// Emoji search lays the letters out under its field: no number row there, nor in its height.
