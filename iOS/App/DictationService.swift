@@ -85,7 +85,8 @@ final class DictationService: ObservableObject {
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-            MainActor.assumeIsolated { self?.cancel(); self?.disarm() }   // a phone call: the microphone is gone
+            // a phone call: the microphone is gone. What was said so far still finishes and goes in.
+            MainActor.assumeIsolated { self?.disarm() }
         }
         tap.onAudio = { [weak self] data, level in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.audio(data, level: level) } }
@@ -232,7 +233,9 @@ final class DictationService: ObservableObject {
     private func audio(_ data: Data, level: Float) {
         guard listening else { return }
         sentBytes += data.count
-        if ready { send(audio: data) } else if pending.count < 300 { pending.append(data) }   // up to 30 s while connecting
+        if ready { send(audio: data) }
+        else if pending.count < 300 { pending.append(data) }   // up to 30 s while connecting
+        else { fail(.network, detail: "timeout"); return }   // not only the first 30 s typed in as if that were all
         state.level = level
         publish(throttled: true)
     }
@@ -288,8 +291,12 @@ final class DictationService: ObservableObject {
     /// empty dictation.
     private func finishDeadline() {
         guard state.phase == .finishing else { return }
-        if ready || !order.isEmpty { finish() } else { fail(.network, detail: "timeout") }
+        if heardBack { finish() } else { fail(.network, detail: "timeout") }
     }
+
+    /// OpenAI sent something back: words, or an empty take (the user said nothing). Without it, Done ending in
+    /// nothing is a failure, not an empty dictation.
+    private var heardBack: Bool { !finals.isEmpty || live.values.contains { !$0.isEmpty } }
 
     /// A failure that no longer applies (`.noKey` once a key is saved): back to "Microphone off". Any other failure,
     /// e.g. a newer attempt's `.noMic`, stays.
@@ -318,7 +325,9 @@ final class DictationService: ObservableObject {
         finishTask = UIApplication.shared.beginBackgroundTask(withName: "Dictation finish") { [weak self] in
             MainActor.assumeIsolated {   // only the dictation it was for
                 guard let self else { return }
-                if self.state.session == session, self.state.phase == .finishing { self.finish() } else { self.endKeepRunning() }
+                if self.state.session == session, self.state.phase == .finishing {
+                    if self.heardBack { self.finish() } else { self.fail(.network, detail: "timeout") }
+                } else { self.endKeepRunning() }
             }
         }
     }
@@ -388,7 +397,7 @@ final class DictationService: ObservableObject {
                     else if self.hosted, code == 401 || code == 403 { self.fail(.server, detail: "Vikey Voice \(code ?? 0)") }
                     else if code == 401 || code == 403 { self.fail(.badKey) }
                     // after Done: the text so far goes in, unless the audio never reached OpenAI (as finishDeadline)
-                    else if self.state.phase == .finishing, self.ready || !self.order.isEmpty { self.finish() }
+                    else if self.state.phase == .finishing, self.heardBack { self.finish() }
                     else { self.fail(.network, detail: e.localizedDescription) }
                 }
             } }
@@ -429,7 +438,8 @@ final class DictationService: ObservableObject {
             }
             else if code == "vikey_upstream" { fail(.network, detail: message) }
             else if code == "invalid_api_key" { fail(.badKey) }
-            else if state.phase == .finishing { finish() }   // e.g. nothing in the buffer to commit
+            // after Done: the words so far go in; Done with nothing said ends quietly; anything else says why
+            else if state.phase == .finishing, heardBack || code == "input_audio_buffer_commit_empty" { finish() }
             else { fail(.server, detail: message) }
         }
     }
