@@ -423,7 +423,8 @@ final class DictationService: ObservableObject {
             VoicePlan.shared.update(usage: u)
         case .error(let code, let message):
             if code == "vikey_quota" || code == "vikey_session_limit" {   // out of minutes, or 10 minutes in one go
-                if order.isEmpty && state.phase != .finishing { fail(code == "vikey_quota" ? .quota : .server, detail: message) }
+                // no words came back (even after Done): say why, so the keyboard offers Open Vikey
+                if order.isEmpty { fail(code == "vikey_quota" ? .quota : .server, detail: message) }
                 else { finish() }   // the relay sent the last words first: they go in; the next mic tap says why
             }
             else if code == "vikey_upstream" { fail(.network, detail: message) }
