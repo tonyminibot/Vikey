@@ -411,7 +411,7 @@ extern "C" {
         if ((on ? 1 : 0) == AutoSwitchGlobal()) [m removeObjectForKey:app]; else m[app] = @(on ? 1 : 0);
         [d setObject:m forKey:kAutoSwitchPerApp];
         if (!AutoSwitchPaused()) vAutoSwitchByTyping = AutoSwitchForApp(app);
-        _enBuf.onPauseExpired();   // skip any word currently mid-typing
+        _enBuf.reset(false);   // discard stale history and require a fresh boundary
     }
 
     void VKLoadSettings() {

@@ -121,11 +121,18 @@ int main() {
         for (int i = 0; i < 24; i++) { VKEdit e = d.press(KEY_A, false, 6.0); t += e.text; }
         for (int i = 0; i < 65536; i++) { VKEdit e = d.press(KEY_B, false, 6.0); t += e.text; }
         send(" ", 6.0);
-        for (int i = 0; i < 25; i++) { VKEdit e = d.press(KEY_DELETE, false, 6.0); for (int j = 0; j < e.deleteCount && !t.empty(); j++) t.pop_back(); }
-        send(" ", 6.0);
-        if (t.size() < 3 || t.substr(t.size() - 3) != u"bb ") {
+        for (int i = 0; i < 31; i++) { VKEdit e = d.press(KEY_DELETE, false, 6.0); for (int j = 0; j < e.deleteCount && !t.empty(); j++) t.pop_back(); }
+        send("khoong ", 6.0);
+        if (t.size() < 8 || t.substr(t.size() - 8) != u"bkhoong ") {
             fails++; printf("FAIL: >65535 overflow corrupted tail on reopen\n");
         }
+
+        // Shift+Space is treated as a regular space delimiter, preserving look-back context (D22).
+        vLanguage = 0; d.resetContext(); t.clear();
+        send("the", 6.0);
+        { VKEdit e = d.press(KEY_SPACE, true, 6.0); t += e.text.empty() ? std::u16string(u" ") : e.text; }
+        send("theme ", 6.0);
+        if (t != u"the theme " || vLanguage != 0) { fails++; printf("FAIL: Shift+Space broke look-back context\n"); }
     }
     printf("undo after fix, switch, click: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;

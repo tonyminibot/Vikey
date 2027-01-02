@@ -94,6 +94,7 @@ struct EnWordBuffer {
     }
 
     static bool isHardBreakKey(Uint16 key, bool shift) {
+        if (key == KEY_SPACE) return false;   // Shift+Space is still a space, not a hard break
         if (key == KEY_RETURN || key == KEY_ENTER || key == KEY_TAB || key == KEY_ESC) return true;
         return keyCodeToCharacter(key | (shift ? CAPS_MASK : 0)) == 0;
     }
@@ -225,7 +226,7 @@ struct EnWordBuffer {
         } else if (correctedCount > 0) {
             pushWord(nullptr, 0, correctedCount, false, true);
         }
-        pushDelim(breakKey == KEY_SPACE && !breakShift, isWhitespaceKey(breakKey));
+        pushDelim(breakKey == KEY_SPACE, isWhitespaceKey(breakKey));
         syncPrev();
     }
 
@@ -379,7 +380,7 @@ struct EnWordBuffer {
         if (fixedDoubleChars >= 0) {
             clearOpenWord();
             if (fixedDoubleChars > 0) pushWord(nullptr, 0, fixedDoubleChars, false, true);
-            pushDelim(key == KEY_SPACE && !shift, isWhitespaceKey(key));
+            pushDelim(key == KEY_SPACE, isWhitespaceKey(key));
             syncPrev();
             return;
         }
@@ -391,7 +392,7 @@ struct EnWordBuffer {
             }
         }
         clearOpenWord();
-        pushDelim(key == KEY_SPACE && !shift, isWordStartKey(key, shift));
+        pushDelim(key == KEY_SPACE, isWordStartKey(key, shift));
         syncPrev();
     }
 };
