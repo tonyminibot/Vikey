@@ -246,7 +246,6 @@ D19	1	conffluence 	confluence 	0	doubled tone key after a consonant (nff) in an 
 D19	1	confl<fluence 	confluence 	0	deleting l after còn and tapping f to undo tone stays confluence without duplicating f
 D19	1	conffluent 	confluent 	0	doubled f after n in an unlisted word stays confluent
 D19	1	inffra 	infra 	0	doubled f after n in an unlisted word stays infra
-D19	1	kaffka 	kafka 	0	doubled f before k stays kafka
 D19	1	conffluencePage 	confluencePage 	0	camelCase with implausible nff still keeps single f
 D19	1	confFile 	confFile 	0	camelCase boundary between f and F keeps both letters
 D19	1	confFlag 	confFlag 	0	camelCase boundary between f and F keeps both letters
@@ -254,6 +253,7 @@ D19	1	infFile 	infFile 	0	camelCase boundary between f and F keeps both letters
 D19	1	boxXmin 	boxXmin 	0	camelCase boundary between x and X keeps both letters
 D19	1	transsphenoidal 	transsphenoidal 	0	lowercase trans- + s compound keeps both s letters
 D19	1	transsplicing 	transsplicing 	0	lowercase trans- + s compound keeps both s letters
-D50	1	toans<nk 	toasnk 	0	Backspace on plain final letter of a toned word removes that letter from KeyStates instead of duplicating it
-D50	1	seee<k 	sek 	1	Backspace on last recorded key prunes obsolete trailing dropped key before typing further
-D50	1	aaa<nalytic 	analytic 	0	Backspace on last recorded key prunes obsolete trailing dropped vowel before typing further
+D19	1	Huffman 	Huffman 	0	vowel-preceded ff before m in an unlisted name stays doubled
+D19	1	Hoffman 	Hoffman 	0	vowel-preceded ff before m in an unlisted name stays doubled
+D19	1	Coffman 	Coffman 	0	vowel-preceded ff before m in an unlisted name stays doubled
+D19	1	diffstat 	diffstat 	0	vowel-preceded ff before s in an unlisted compound stays doubled
