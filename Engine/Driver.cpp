@@ -161,8 +161,7 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
     }
     const Uint32* prev[2] = {enBuf.prevKeys[0], enBuf.prevKeys[1]};
     vAutoSwitchPrevRestored = enBuf.prevRestored && enBuf.prevN >= 1;
-    bool same = enBuf.undoneCount > 0 && count == enBuf.undoneCount && enBuf.extraLetters == 0 &&
-                enBuf.doublePrefixChars == 0 && !memcmp(enBuf.keys, enBuf.undoneKeys, count * sizeof(Uint32));
+    bool same = enBuf.isUndoneWord();
     if (wordEnd) enBuf.undoneCount = 0;
     bool converted = fixAt && valid && count >= 2 && !same && !restoredUnchanged &&
                      vAutoSwitchCheckEnglishWord(enBuf.keys, count, prev, enBuf.prevCounts, enBuf.prevN);
@@ -175,7 +174,7 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
         e.languageChanged = true;
         return e;
     }
-    enBuf.commitDelimiter(key, shift);
+    enBuf.commitDelimiter(key, shift, -1, same);
     char16_t ch = typedChar(key, shift); if (ch) e.text.push_back(ch);
     return e;
 }

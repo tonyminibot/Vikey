@@ -4,6 +4,9 @@
 // Build: see README.md.   Run: sim units.txt [--off] [--start en|vi] [--show N]
 #include "Engine.h"
 #include "EnWordBuffer.h"
+#ifndef _MSC_VER   // weak: Engine.cpp has the real one; scorecard.py also builds this against older engines
+bool __attribute__((weak)) vAutoSwitchWasWordStart() { return true; }
+#endif
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -170,8 +173,7 @@ static void press(Uint16 key, bool shift) {
     }
     const Uint32* prev[2] = {P.enBuf.prevKeys[0], P.enBuf.prevKeys[1]};
     vAutoSwitchPrevRestored = P.enBuf.prevRestored && P.enBuf.prevN >= 1;
-    bool same = P.enBuf.undoneCount > 0 && count == P.enBuf.undoneCount && P.enBuf.extraLetters == 0 &&
-                P.enBuf.doublePrefixChars == 0 && !memcmp(P.enBuf.keys, P.enBuf.undoneKeys, count * sizeof(Uint32));
+    bool same = P.enBuf.isUndoneWord();
     if (wordEnd) P.enBuf.undoneCount = 0;   // the word Backspace put back, finished unchanged: it stays as typed (D32)
     bool converted = fixAt && valid && count >= 2 && !same && !restoredUnchanged &&
         (getenv("SIM_NO_LOOKBACK") ? vAutoSwitchCheckEnglishWord(P.enBuf.keys, count) : vAutoSwitchCheckEnglishWord(P.enBuf.keys, count, prev, P.enBuf.prevCounts, P.enBuf.prevN));
@@ -184,7 +186,7 @@ static void press(Uint16 key, bool shift) {
         switchTo(1);
         return;
     }
-    P.enBuf.commitDelimiter(key, shift);
+    P.enBuf.commitDelimiter(key, shift, -1, same);
     char16_t ch = typedChar(key, shift); if (ch) P.screen.push_back(ch);
 }
 

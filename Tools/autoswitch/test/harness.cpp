@@ -2,6 +2,9 @@
 // what App/Core/VikeyCore.mm does with the engine's output (Unicode code table).
 #include "Engine.h"
 #include "EnWordBuffer.h"
+#ifndef _MSC_VER   // weak: Engine.cpp has the real one; scorecard.py also builds this against older engines
+bool __attribute__((weak)) vAutoSwitchWasWordStart() { return true; }
+#endif
 #include <cstdio>
 #include <cstring>
 #include <string>

@@ -31,6 +31,9 @@ def build(engine, out):
     os.makedirs(out, exist_ok=True)
     src = [os.path.join(engine, f) for f in ('Engine.cpp', 'Vietnamese.cpp', 'SmartSwitchKey.cpp')]
     inc = ['-I' + engine, '-I' + os.path.join(engine, 'platforms')]
+    cur_engine = os.path.join(ROOT, 'Engine')
+    if os.path.abspath(engine) != os.path.abspath(cur_engine):
+        inc.append('-I' + cur_engine)
     cc = ['clang++', '-std=c++17', '-O2', '-w'] + inc
     for name, path, extra in [('sim', 'sim/sim.cpp', ['-DAS_TESTING']), ('rtsim', 'sim/rtsim.cpp', ['-DAS_TESTING']),
                               ('harness', 'test/harness.cpp', []),

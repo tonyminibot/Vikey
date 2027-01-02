@@ -365,6 +365,7 @@ extern "C" {
     // ---- Pause auto switch after a manual switch ----------------------------------------
     // The user just chose the language by hand: for 5 s auto switch stays out of the way (D21).
     static CFAbsoluteTime _autoPauseUntil = 0;
+    static bool _autoPausePending = false;
 
     static bool AutoSwitchPaused() { return CFAbsoluteTimeGetCurrent() < _autoPauseUntil; }
 
@@ -372,9 +373,11 @@ extern "C" {
         id v = [[NSUserDefaults standardUserDefaults] objectForKey:@"PauseAutoAfterManual"];
         if (v != nil && ![v boolValue]) return;
         _autoPauseUntil = CFAbsoluteTimeGetCurrent() + 5;
+        _autoPausePending = true;
         vAutoSwitchByTyping = 0;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (AutoSwitchPaused()) return;   // a later manual switch extended it
+            _autoPausePending = false;
             vAutoSwitchByTyping = AutoSwitchForApp(_frontMostApp);
             _enBuf.onPauseExpired();          // skip any word currently mid-typing; after a space the next word is checked
         });
@@ -1260,15 +1263,14 @@ extern "C" {
             RememberAutoFix(correctedCount);
             return true;
         }
-        bool sameAsUndone = _enBuf.undoneCount > 0 && count == _enBuf.undoneCount && _enBuf.extraLetters == 0 &&
-                            _enBuf.doublePrefixChars == 0 && !memcmp(_enBuf.keys, _enBuf.undoneKeys, count * sizeof(Uint32));
+        bool sameAsUndone = _enBuf.isUndoneWord();
         if (wordEnd) _enBuf.undoneCount = 0;
         bool checked = canAutoSwitch && fixAt && valid && count >= 2 && !sameAsUndone && !restoredUnchanged;
         const Uint32* previous[2] = {_enBuf.prevKeys[0], _enBuf.prevKeys[1]};
         vAutoSwitchPrevRestored = _enBuf.prevRestored && _enBuf.prevN >= 1;
         bool converted = checked && vAutoSwitchCheckEnglishWord(_enBuf.keys, count, previous, _enBuf.prevCounts, _enBuf.prevN);
         if (!converted) {
-            _enBuf.commitDelimiter(_keycode, shift);
+            _enBuf.commitDelimiter(_keycode, shift, -1, sameAsUndone);
             return false;
         }
 
@@ -1438,7 +1440,7 @@ extern "C" {
             if (vUseSmartSwitchKey && (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
                 NudgeSiteCheck();
             }
-            if ((vAutoSwitchByTyping || AutoSwitchPaused()) && HandleEnglishKeyForAutoSwitch())
+            if ((vAutoSwitchByTyping || _autoPausePending) && HandleEnglishKeyForAutoSwitch())
                 return NULL;
             return event;
         }

@@ -18,11 +18,13 @@
 
 struct EnHistItem {
     bool isWord;
-    bool valid;        // word: eligible for look-back; delim: a word starting right after this delim is valid
-    bool isSpace;      // delim: plain KEY_SPACE
-    bool restored;     // word: auto-switch put this word back from VN to EN
-    Uint8 count;       // word: number of keys stored in keys[]
-    Uint16 extraChars; // word: screen characters beyond count (long word overflow, or doubled-key word length)
+    bool valid;         // word: eligible for look-back; delim: a word starting right after this delim is valid
+    bool isSpace;       // delim: plain KEY_SPACE
+    bool restored;      // word: auto-switch put this word back from VN to EN
+    bool pausedMidWord; // word: was already being typed when the 5s manual-switch pause expired
+    bool undone;        // word: user undid EN->VN conversion and finished this word unchanged (D32)
+    Uint8 count;        // word: number of keys stored in keys[]
+    int extraChars;     // word: screen characters beyond count (long word overflow, or doubled-key word length)
     Uint32 keys[MAX_BUFF];
 };
 
@@ -35,6 +37,7 @@ struct EnWordBuffer {
     bool afterDouble = false;
     bool restoredUnchanged = false;
     bool pausedMidWord = false;
+    bool reopenedUndone = false;
     bool afterShortcut = false;
 
     Uint32 undoneKeys[MAX_BUFF];
@@ -59,6 +62,7 @@ struct EnWordBuffer {
         bool afterDouble;
         bool restoredUnchanged;
         bool pausedMidWord;
+        bool reopenedUndone;
         int histLen;
         EnHistItem hist[EN_HIST_CAP];
     };
@@ -104,6 +108,12 @@ struct EnWordBuffer {
         return currentStartValid() && extraLetters == 0 && doublePrefixChars == 0 && !pausedMidWord;
     }
 
+    bool isUndoneWord() const {
+        if (reopenedUndone) return true;
+        return undoneCount > 0 && count == undoneCount && extraLetters == 0 &&
+               doublePrefixChars == 0 && !memcmp(keys, undoneKeys, count * sizeof(Uint32));
+    }
+
     bool isEmptyAtUnknownBoundary() const {
         return !hasOpenWord() && histLen == 0 && !baseValid;
     }
@@ -119,6 +129,7 @@ struct EnWordBuffer {
         afterDouble = false;
         restoredUnchanged = false;
         pausedMidWord = false;
+        reopenedUndone = false;
         afterShortcut = false;
     }
 
@@ -134,6 +145,9 @@ struct EnWordBuffer {
 
     void onPauseExpired() {
         if (hasOpenWord()) pausedMidWord = true;
+        if (navOffset < 0 && (nav.count > 0 || nav.extraLetters > 0 || nav.doublePrefixChars > 0)) {
+            nav.pausedMidWord = true;
+        }
     }
 
     void syncPrev() {
@@ -169,14 +183,17 @@ struct EnWordBuffer {
         hist[histLen++] = item;
     }
 
-    void pushWord(const Uint32* wKeys, int wCount, int wExtra, bool wValid, bool wRestored) {
+    void pushWord(const Uint32* wKeys, int wCount, int wExtra, bool wValid, bool wRestored,
+                  bool wPausedMidWord = false, bool wUndone = false) {
         EnHistItem item = {};
         item.isWord = true;
         item.valid = wValid && wCount >= 1 && wExtra == 0;
         item.isSpace = false;
         item.restored = wRestored;
+        item.pausedMidWord = wPausedMidWord;
+        item.undone = wUndone;
         item.count = (Uint8)(wCount > 0 ? wCount : 0);
-        item.extraChars = (Uint16)(wExtra > 0 ? wExtra : 0);
+        item.extraChars = wExtra > 0 ? wExtra : 0;
         if (item.count > 0) memcpy(item.keys, wKeys, item.count * sizeof(Uint32));
         pushItem(item);
     }
@@ -244,6 +261,7 @@ struct EnWordBuffer {
             nav.afterDouble = afterDouble;
             nav.restoredUnchanged = restoredUnchanged;
             nav.pausedMidWord = pausedMidWord;
+            nav.reopenedUndone = reopenedUndone;
             nav.histLen = histLen;
             if (histLen > 0) memcpy(nav.hist, hist, histLen * sizeof(EnHistItem));
             clearOpenWord();
@@ -266,6 +284,7 @@ struct EnWordBuffer {
                 afterDouble = nav.afterDouble;
                 restoredUnchanged = nav.restoredUnchanged;
                 pausedMidWord = nav.pausedMidWord;
+                reopenedUndone = nav.reopenedUndone;
                 histLen = nav.histLen;
                 if (histLen > 0) memcpy(hist, nav.hist, histLen * sizeof(EnHistItem));
                 syncPrev();
@@ -280,6 +299,7 @@ struct EnWordBuffer {
         navOffset = 0;
         afterShortcut = false;
         restoredUnchanged = false;
+        reopenedUndone = false;
         if (count < MAX_BUFF - 2 && extraLetters == 0) {
             keys[count++] = key | (caps ? CAPS_MASK : 0);
         } else {
@@ -292,16 +312,21 @@ struct EnWordBuffer {
         if (extraLetters > 0) {
             extraLetters--;
             restoredUnchanged = false;
+            reopenedUndone = false;
+            if (!hasOpenWord()) pausedMidWord = false;
             return;
         }
         if (count > 0) {
             count--;
             restoredUnchanged = false;
+            reopenedUndone = false;
+            if (!hasOpenWord()) pausedMidWord = false;
             return;
         }
         if (doublePrefixChars > 0) {
             afterDouble = false;
             doublePrefixChars--;
+            if (!hasOpenWord()) pausedMidWord = false;
             return;
         }
         if (histLen > 0) {
@@ -314,7 +339,8 @@ struct EnWordBuffer {
                 doublePrefixChars = 0;
                 afterDouble = false;
                 restoredUnchanged = w.restored;
-                pausedMidWord = false;
+                pausedMidWord = w.pausedMidWord;
+                reopenedUndone = w.undone;
             }
             syncPrev();
             return;
@@ -323,6 +349,8 @@ struct EnWordBuffer {
         prevRestored = false;
         afterDouble = false;
         restoredUnchanged = false;
+        pausedMidWord = false;
+        reopenedUndone = false;
         if (!afterShortcut) baseValid = false;
     }
 
@@ -330,8 +358,8 @@ struct EnWordBuffer {
         navOffset = 0;
         bool nextValid = !hasOpenWord() && currentStartValid();
         if (hasOpenWord()) {
-            if (doublePrefixChars > 0) pushWord(nullptr, 0, doublePrefixChars + count + extraLetters, false, false);
-            else pushWord(keys, count, extraLetters, isValidWord(), restoredUnchanged);
+            if (doublePrefixChars > 0) pushWord(nullptr, 0, doublePrefixChars + count + extraLetters, false, false, pausedMidWord, false);
+            else pushWord(keys, count, extraLetters, isValidWord(), restoredUnchanged, pausedMidWord, reopenedUndone);
         }
         clearOpenWord();
         pushDelim(false, nextValid);
@@ -339,7 +367,7 @@ struct EnWordBuffer {
     }
 
     /// Closes the open word after a non-converting delimiter (or after vAutoSwitchFixDoubledKey).
-    void commitDelimiter(Uint16 key, bool shift, int fixedDoubleChars = -1) {
+    void commitDelimiter(Uint16 key, bool shift, int fixedDoubleChars = -1, bool wasUndone = false) {
         navOffset = 0;
         if (isHardBreakKey(key, shift)) {
             reset(isWordStartKey(key, shift));
@@ -354,9 +382,9 @@ struct EnWordBuffer {
         }
         if (hasOpenWord()) {
             if (doublePrefixChars > 0) {
-                pushWord(nullptr, 0, doublePrefixChars + count + extraLetters, false, false);
+                pushWord(nullptr, 0, doublePrefixChars + count + extraLetters, false, false, pausedMidWord, false);
             } else {
-                pushWord(keys, count, extraLetters, isValidWord(), restoredUnchanged);
+                pushWord(keys, count, extraLetters, isValidWord(), restoredUnchanged, pausedMidWord, wasUndone);
             }
         }
         clearOpenWord();

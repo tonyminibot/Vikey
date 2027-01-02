@@ -55,6 +55,8 @@ int main() {
         {"booj source vaay <<", "bộ source vaay", "second Backspace puts the keys back"},
         {"booj source vaay <<j ", "bộ source vậy ", "typing on: the whole word is checked again (Tony 2026-10-29)"},
         {"booj source vaay << ", "bộ source vaay ", "the same word again stays as typed"},
+        {"booj source vaay << < ", "bộ source vaay ", "reopening an unchanged undone word keeps it as typed"},
+        {"booj source vaay << <j ", "bộ source vậy ", "editing a reopened undone word allows conversion again"},
         {"booj source vaay <<<", "bộ source vaa", "third Backspace deletes a letter of the typed keys"},
         {"booj source vaay < ", "bộ source vây ", "space again: the fix stays"},
         {"xin |hello|<s", "xin hells", "after a switch Backspace doesn't reopen xin (was xin heín)"},
@@ -91,6 +93,38 @@ int main() {
         send("r ", 6.0);               // finishing that in-progress word stays "ver "
         send("rooif ", 6.5);           // the next word converts
         if (t != u"ver rồi ") { fails++; printf("FAIL: pause expired mid-word: got len %zu\n", t.size()); }
+
+        // Pause-excluded word stays excluded if reopened unchanged via Backspace, but deleting it lets a new word convert.
+        vLanguage = 1; d.resetContext(); t.clear();
+        d.manualSwitch(0.0);
+        send("khoong", 4.0);           // mid-word when pause expires
+        send(" ", 6.0);                // skipped because it was open at pause expiry
+        send("< ", 6.5);               // reopened unchanged: stays excluded
+        if (t != u"khoong ") { fails++; printf("FAIL: reopened pause-excluded word converted\n"); }
+        send("<<<<<<<chaof ", 7.0);    // delete the whole word and type a new one: converts
+        if (t != u"chào ") { fails++; printf("FAIL: replacement after pause-excluded word did not convert\n"); }
+
+        // Pause expiry while cursor is navigated left (D51) still marks the saved open word as paused.
+        vLanguage = 1; d.resetContext(); t.clear();
+        d.manualSwitch(0.0);
+        send("khoong", 4.0);
+        d.press(KEY_LEFT, false, 4.5);
+        d.press(KEY_RIGHT, false, 6.0); // pause expired while navigated left
+        send(" ", 6.5);                 // must stay "khoong "
+        if (t != u"khoong ") { fails++; printf("FAIL: pause expired during left-arrow nav converted\n"); }
+
+        // Very long overflow (> 65535 extra chars) does not wrap extraChars in history and corrupt the tail on reopen.
+        vLanguage = 1; d.resetContext(); t.clear();
+        d.manualSwitch(0.0);
+        send("khoong", 6.0);
+        for (int i = 0; i < 24; i++) { VKEdit e = d.press(KEY_A, false, 6.0); t += e.text; }
+        for (int i = 0; i < 65536; i++) { VKEdit e = d.press(KEY_B, false, 6.0); t += e.text; }
+        send(" ", 6.0);
+        for (int i = 0; i < 25; i++) { VKEdit e = d.press(KEY_DELETE, false, 6.0); for (int j = 0; j < e.deleteCount && !t.empty(); j++) t.pop_back(); }
+        send(" ", 6.0);
+        if (t.size() < 3 || t.substr(t.size() - 3) != u"bb ") {
+            fails++; printf("FAIL: >65535 overflow corrupted tail on reopen\n");
+        }
     }
     printf("undo after fix, switch, click: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;
