@@ -2438,6 +2438,27 @@ void vKeyHandleEvent(const vKeyEvent& event,
     //cout<<"new char "<<(int)hNCC<<endl<<endl;
 }
 
+static bool asIsVowelLetter(char c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y';
+}
+
+/** For an unlisted word with a doubled tone key (s/f/r/x/j), decide whether keeping both presses is
+ *  plausible English rather than a Telex tone-undo double-tap ("conffluence" -> keep "confluence"). */
+static bool asIsPlausibleEnglishDouble(const Uint32* full, const char* rawFull, int first, int prefixLen) {
+    // Non-adjacent presses (e.g. curarize, sororize, resets) are two separate letters, not a double-tap.
+    if (first < prefixLen - 2) return true;
+    // A lowercase-to-uppercase transition between the two presses (confFile, boxXmin) is a camelCase
+    // word boundary, not a Telex double-tap.
+    if (!(full[first] & CAPS_MASK) && (full[first + 1] & CAPS_MASK)) return true;
+    char c = rawFull[first];
+    if (c == 'x' || c == 'j') return false;
+    // Adjacent ff / rr right after a consonant (nff in conffluence/conffluent/inffra) does not occur in
+    // lowercase English stems; keep vowel-preceded ff (Huffman, Hoffman, diffstat) and consonant-preceded
+    // ss (transsphenoidal, transsplicing).
+    if ((c == 'f' || c == 'r') && (first == 0 || !asIsVowelLetter(rawFull[first - 1]))) return false;
+    return true;
+}
+
 bool vAutoSwitchFixDoubledKey(const Uint32* keys, const int& count) {
     int n = _asDoubleCount;
     _asDoubleCount = 0;
@@ -2458,12 +2479,12 @@ bool vAutoSwitchFixDoubledKey(const Uint32* keys, const int& count) {
     if (_asDoubleBoth && !enFull && enSingle) { fixed = single; fixedCount = m; }            //"mixx" -> "mix"
     else if (!_asDoubleBoth &&
              (enFull || (!enSingle && (!asFewCapitals(full, total) ||
-                                       asHasInternalCapital(full, total) ||
-                                       asHasLiteralWordShape(full, total, false))))) {
+                                       (asIsPlausibleEnglishDouble(full, rawFull, _asDoubleFirst, n) &&
+                                        (asHasInternalCapital(full, total) ||
+                                         asHasLiteralWordShape(full, total, false))))))) {
         // Keep a recognized literal even when deleting the key also spells
-        // an English word. For unknown words require structural evidence.
-        // This path already undid a doubled key into English; retain case
-        // evidence here even when the identifier also contains a Telex key.
+        // an English word. For unknown words require structural evidence and a
+        // plausible English doubled-letter context (never "conffluence" / "inffra").
         fixed = full;
         fixedCount = total;
     }
