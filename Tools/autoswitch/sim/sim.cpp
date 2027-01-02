@@ -60,7 +60,7 @@ static bool keyFor(char16_t c, Uint16& key, bool& shift) {
     return false;
 }
 static char16_t charOf(Uint32 d) { return (d & CHAR_CODE_MASK) ? (char16_t)(d & 0xFFFF) : (char16_t)keyCodeToCharacter(d); }
-static char16_t typedChar(Uint16 key, bool shift) { if (key == KEY_RETURN) return u'\n'; return keyCodeToCharacter(key | (shift ? CAPS_MASK : 0)); }
+static char16_t typedChar(Uint16 key, bool shift) { if (key == KEY_RETURN) return u'\n'; if (key == KEY_SPACE) return u' '; return keyCodeToCharacter(key | (shift ? CAPS_MASK : 0)); }
 
 static void applyOutput(Uint16 key, bool shift) {
     for (int i = 0; i < H->backspaceCount && !P.screen.empty(); i++) P.screen.pop_back();

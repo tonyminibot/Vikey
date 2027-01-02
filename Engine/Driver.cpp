@@ -12,6 +12,7 @@ static bool isLetterKey(Uint16 key) { for (Uint16 k : letterKeys) if (k == key) 
 static char16_t charOf(Uint32 d) { return (d & CHAR_CODE_MASK) ? (char16_t)(d & 0xFFFF) : (char16_t)keyCodeToCharacter(d); }
 static char16_t typedChar(Uint16 key, bool shift) {
     if (key == KEY_RETURN || key == KEY_ENTER) return u'\n';
+    if (key == KEY_SPACE) return u' ';
     return keyCodeToCharacter(key | (shift ? CAPS_MASK : 0));
 }
 

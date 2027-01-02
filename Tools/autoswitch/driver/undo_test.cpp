@@ -130,7 +130,11 @@ int main() {
         // Shift+Space is treated as a regular space delimiter, preserving look-back context (D22).
         vLanguage = 0; d.resetContext(); t.clear();
         send("the", 6.0);
-        { VKEdit e = d.press(KEY_SPACE, true, 6.0); t += e.text.empty() ? std::u16string(u" ") : e.text; }
+        {
+            VKEdit e = d.press(KEY_SPACE, true, 6.0);
+            for (int i = 0; i < e.deleteCount && !t.empty(); i++) t.pop_back();
+            t += e.text;
+        }
         send("theme ", 6.0);
         if (t != u"the theme " || vLanguage != 0) { fails++; printf("FAIL: Shift+Space broke look-back context\n"); }
     }
