@@ -2312,14 +2312,31 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 restoreLastTypingState();
             }
         } else {
-            if (_stateIndex > 0) {
-                _stateIndex--;
-                while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
-            }
             if (_index > 0){
                 _index--;
                 //the letter that went was made from several keys and what's left is plain letters: the keys are those letters
                 bool several = (TypingWord[_index] & (TONE_MASK | TONEW_MASK | MARK_MASK)) != 0;
+                if (!several && !(TypingWord[_index] & (STANDALONE_MASK | CHAR_CODE_MASK)) && _longWordHelper.empty() && _stateIndex > 0) {
+                    // Remove the deleted plain letter from KeyStates rather than blindly popping a trailing tone key
+                    // (e.g. "còn" ⌫ removes 'n' while keeping 'f', avoiding "connfluence" when retyping 'n').
+                    Uint16 removedKey = CHR(_index);
+                    int pos = -1;
+                    for (int x = _stateIndex - 1; x >= 0; x--) {
+                        if ((KeyStates[x] & CHAR_MASK) == removedKey) { pos = x; break; }
+                    }
+                    if (pos >= 0) {
+                        memmove(KeyStates + pos, KeyStates + pos + 1, (_stateIndex - 1 - pos) * sizeof(Uint32));
+                        _stateIndex--;
+                        for (int d = 0; d < _asDropN; d++) if (_asDropPos[d] > pos) _asDropPos[d]--;
+                        while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                    } else {
+                        _stateIndex--;
+                        while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                    }
+                } else if (_stateIndex > 0) {
+                    _stateIndex--;
+                    while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                }
                 bool plain = true;
                 for (int x = 0; x < _index && plain; x++) plain = (TypingWord[x] & (TONE_MASK | TONEW_MASK | MARK_MASK | STANDALONE_MASK | CHAR_CODE_MASK)) == 0;
                 if (several && plain && _longWordHelper.empty()) asResyncStates();
@@ -2334,6 +2351,9 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 }
                 if (vCheckSpelling)
                     checkSpelling();
+            } else if (_stateIndex > 0) {
+                _stateIndex--;
+                while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
             }
             hBPC = 0;
             hNCC = 0;
@@ -2438,6 +2458,28 @@ void vKeyHandleEvent(const vKeyEvent& event,
     //cout<<"new char "<<(int)hNCC<<endl<<endl;
 }
 
+static bool asIsVowelLetter(char c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y';
+}
+
+/** For an unlisted word with a doubled tone key (s/f/r/x/j), decide whether keeping both presses is
+ *  plausible English rather than a Telex tone-undo double-tap ("conffluence" -> keep "confluence"). */
+static bool asIsPlausibleEnglishDouble(const char* rawFull, int total, int first, int prefixLen) {
+    // Non-adjacent presses (e.g. curarize, sororize, resets) are two separate letters, not a double-tap.
+    if (first < prefixLen - 2) return true;
+    char c = rawFull[first];
+    if (c == 'x' || c == 'j') return false;
+    // Adjacent ff / rr / ss right after a consonant (nff in conffluence, kff in workfflow) is virtually
+    // never a real English stem; require a vowel immediately before the doubled letter.
+    if (first == 0 || !asIsVowelLetter(rawFull[first - 1])) return false;
+    // After a vowel, English "ff" only precedes end-of-word, a vowel, 'l' or 'r' (not "kaffka", "crafft").
+    if (c == 'f' && prefixLen < total) {
+        char next = rawFull[prefixLen];
+        if (!asIsVowelLetter(next) && next != 'l' && next != 'r') return false;
+    }
+    return true;
+}
+
 bool vAutoSwitchFixDoubledKey(const Uint32* keys, const int& count) {
     int n = _asDoubleCount;
     _asDoubleCount = 0;
@@ -2458,12 +2500,12 @@ bool vAutoSwitchFixDoubledKey(const Uint32* keys, const int& count) {
     if (_asDoubleBoth && !enFull && enSingle) { fixed = single; fixedCount = m; }            //"mixx" -> "mix"
     else if (!_asDoubleBoth &&
              (enFull || (!enSingle && (!asFewCapitals(full, total) ||
-                                       asHasInternalCapital(full, total) ||
-                                       asHasLiteralWordShape(full, total, false))))) {
+                                       (asIsPlausibleEnglishDouble(rawFull, total, _asDoubleFirst, n) &&
+                                        (asHasInternalCapital(full, total) ||
+                                         asHasLiteralWordShape(full, total, false))))))) {
         // Keep a recognized literal even when deleting the key also spells
-        // an English word. For unknown words require structural evidence.
-        // This path already undid a doubled key into English; retain case
-        // evidence here even when the identifier also contains a Telex key.
+        // an English word. For unknown words require structural evidence and a
+        // plausible English doubled-letter context (never "conffluence" / "inffra").
         fixed = full;
         fixedCount = total;
     }
