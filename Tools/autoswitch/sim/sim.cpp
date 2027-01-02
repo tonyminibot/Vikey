@@ -3,6 +3,7 @@
 // Mirrors App/Core/VikeyCore.mm (English-mode word buffer, auto switch, Backspace undo).
 // Build: see README.md.   Run: sim units.txt [--off] [--start en|vi] [--show N]
 #include "Engine.h"
+#include "EnWordBuffer.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -21,15 +22,11 @@ typedef std::u16string U;
 
 struct Platform {                    // everything VikeyCore.mm keeps outside the engine
     U screen;
-    Uint32 enKeys[MAX_BUFF]; int enCount = 0; bool enValid = true; bool enAfterDouble = false;
-    Uint32 prevKeys[2][MAX_BUFF]; int prevCounts[2] = {0, 0}; int prevN = 0;
+    EnWordBuffer enBuf;
     bool undoActive = false, undoBreakGone = false; int undoRemove = 0, undoLanguage = 1; U undoText;   // Backspace undo (D32, D61)
     Uint32 undoKeys[MAX_BUFF]; int undoKeyCount = 0;     // keys of the original word (English can go on typing it)
-    Uint32 undoneKeys[MAX_BUFF]; int undoneCount = 0;    // the word Backspace put back: finished unchanged, it stays
     int autoSwitches = 0, undos = 0;
     int runSide = -1, runCount = 0, earlySwitches = 0;   // Early Switch (D28)
-    bool prevRestored = false;                           // prevKeys[0] was put back to English by auto switch (D35)
-    Uint32 navKeys[MAX_BUFF]; int navCount = 0, navPrevN = 0, navOffset = 0; bool navValid = true, navAfterDouble = false;   // D51
 };
 static Platform P;
 static int earlyN() { static int n = getenv("SIM_EARLY") ? atoi(getenv("SIM_EARLY")) : 0; return n; }
@@ -60,7 +57,6 @@ static bool keyFor(char16_t c, Uint16& key, bool& shift) {
     return false;
 }
 static char16_t charOf(Uint32 d) { return (d & CHAR_CODE_MASK) ? (char16_t)(d & 0xFFFF) : (char16_t)keyCodeToCharacter(d); }
-static bool isWhitespace(Uint16 key) { return key == KEY_SPACE || key == KEY_RETURN || key == KEY_ENTER || key == KEY_TAB; }
 static char16_t typedChar(Uint16 key, bool shift) { if (key == KEY_RETURN) return u'\n'; return keyCodeToCharacter(key | (shift ? CAPS_MASK : 0)); }
 
 static void applyOutput(Uint16 key, bool shift) {
@@ -98,7 +94,7 @@ static void earlyWord(int side) {
     static int dir = getenv("SIM_EARLY_DIR") ? atoi(getenv("SIM_EARLY_DIR")) : -1;   // only to this language (tests)
     if (earlyN() > 0 && P.runCount >= earlyN() && side != vLanguage && (dir < 0 || dir == side)) {
         switchTo(side); P.earlySwitches++;
-        P.enCount = 0; P.enValid = true; P.prevN = 0; P.enAfterDouble = false;
+        P.enBuf.reset(true);
     }
 }
 
@@ -114,10 +110,10 @@ static void press(Uint16 key, bool shift) {
         P.screen += P.undoText;
         vLanguage = P.undoLanguage;
         startNewSession(); vAutoSwitchForget();
-        P.enCount = 0; P.enValid = false; P.prevN = 0; P.enAfterDouble = false; P.undoneCount = 0; P.navOffset = 0;
         if (vLanguage == 0 && P.undoKeyCount > 0) {   // the typed keys are the current word again ("vaay" + "j" -> "vậy")
-            memcpy(P.enKeys, P.undoKeys, P.undoKeyCount * sizeof(Uint32)); P.enCount = P.undoKeyCount; P.enValid = true;
-            memcpy(P.undoneKeys, P.undoKeys, P.undoKeyCount * sizeof(Uint32)); P.undoneCount = P.undoKeyCount;
+            P.enBuf.onUndoToEnglish(P.undoKeys, P.undoKeyCount);
+        } else {
+            P.enBuf.reset(false);
         }
         P.undos++;
         return;
@@ -133,87 +129,68 @@ static void press(Uint16 key, bool shift) {
             if (vAutoSwitchLastSide != -2) earlyWord(vAutoSwitchLastSide);
         } else {
             bool atBreak = vAutoSwitchRequest == 0 && !isLetterKey(key);
+            bool wasWordStart = vAutoSwitchWasWordStart();
             int corrected = H->newCharCount;
             applyOutput(key, shift);
             if (vAutoSwitchRequest == 0) {
                 vAutoSwitchRequest = -1;
                 if (atBreak) rememberFix(corrected, key, shift);
                 switchTo(0);
-                P.enCount = 0; P.enValid = atBreak && isWhitespace(key); P.prevN = 0;
-                // D35: the word just put back to English is the previous word for look-back
-                if (key == KEY_SPACE && vAutoSwitchRestoredCount > 0 && getenv("SIM_NO_RESTORED_PREV") == nullptr) {
-                    memcpy(P.prevKeys[0], vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32)); P.prevCounts[0] = vAutoSwitchRestoredCount; P.prevN = 1; P.prevRestored = true; }
-                P.enAfterDouble = !atBreak;
+                P.enBuf.onAutoSwitchFromVi(corrected, atBreak, key, shift, wasWordStart, getenv("SIM_NO_RESTORED_PREV") == nullptr);
             }
         }
         return;
     }
     // English mode (HandleEnglishKeyForAutoSwitch)
     if ((key == KEY_LEFT || key == KEY_RIGHT) && !shift) {   // D51: ← → round trip inside a word keeps the word
-        if (key == KEY_LEFT && P.navOffset == 0 && (P.enCount > 0 || P.prevN > 0)) {
-            memcpy(P.navKeys, P.enKeys, sizeof(P.enKeys)); P.navCount = P.enCount; P.navValid = P.enValid;
-            P.navAfterDouble = P.enAfterDouble; P.navPrevN = P.prevN; P.navOffset = -1;
-            P.enCount = 0; P.enValid = false; P.enAfterDouble = false; P.prevN = 0;
-            return;
-        }
-        if (P.navOffset < 0) {
-            if (key == KEY_LEFT) P.navOffset--;
-            else if (++P.navOffset == 0) {
-                memcpy(P.enKeys, P.navKeys, sizeof(P.enKeys)); P.enCount = P.navCount; P.enValid = P.navValid;
-                P.enAfterDouble = P.navAfterDouble; P.prevN = P.navPrevN;
-            }
-            return;
-        }
+        P.enBuf.onPlainArrow(key);
+        return;
     }
-    P.navOffset = 0;
+    P.enBuf.navOffset = 0;
     if (isLetterKey(key)) {
-        if (P.enCount < MAX_BUFF - 2) P.enKeys[P.enCount++] = key | (shift ? CAPS_MASK : 0); else P.enValid = false;
+        P.enBuf.onLetter(key, shift);
         P.screen.push_back(typedChar(key, shift)); return;
     }
-    if (key == KEY_DELETE) { if (P.enCount == 0) { P.prevN = 0; P.enAfterDouble = false; } if (P.enCount > 0) P.enCount--; else P.enValid = false; if (!P.screen.empty()) P.screen.pop_back(); return; }
-    bool digit = false; for (Uint16 d : {KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9}) if (key == d) digit = true;
-    // digits then letters: the letters are a word of their own ("5trawm" -> "5trăm", D33); nothing to look back on
+    if (key == KEY_DELETE) { P.enBuf.onBackspace(); if (!P.screen.empty()) P.screen.pop_back(); return; }
     // digits after a space, then letters: the letters are a word of their own ("5trawm" -> "5trăm", D33);
     // digits glued to letters (abc1def) make it a code, not a word
-    if (digit && !shift) { P.enValid = P.enCount == 0 && P.enValid; P.enCount = 0; P.prevN = 0; P.enAfterDouble = false; P.screen.push_back(typedChar(key, shift)); return; }
+    if (EnWordBuffer::isDigitKey(key) && !shift) { P.enBuf.onDigit(); P.screen.push_back(typedChar(key, shift)); return; }
     bool wordEnd = key == KEY_SPACE || key == KEY_COMMA || key == KEY_DOT || key == KEY_SEMICOLON || key == KEY_RETURN ||
                    (shift && (key == KEY_SLASH || key == KEY_1 || key == KEY_QUOTE || key == KEY_0));
     bool fixAt = wordEnd && key != KEY_RETURN;   // Enter sends what's on screen (D62)
-    int count = P.enCount; bool valid = P.enValid;
-    bool afterDouble = P.enAfterDouble; P.enAfterDouble = false;
-    if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(P.enKeys, count)) {
-        P.enCount = 0; P.enValid = isWhitespace(key); P.prevN = 0;
+    int count = P.enBuf.count; bool valid = P.enBuf.isValidWord();
+    bool afterDouble = P.enBuf.afterDouble;
+    bool restoredUnchanged = P.enBuf.restoredUnchanged;
+    if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(P.enBuf.keys, count)) {
         int corrected = H->newCharCount;
+        P.enBuf.commitDelimiter(key, shift, corrected);
         applyOutput(key, shift);
         rememberFix(corrected, key, shift);
         return;
     }
-    P.enCount = 0; P.enValid = isWhitespace(key) || (key == KEY_9 && shift) || key == KEY_LEFT_BRACKET || key == KEY_QUOTE;
-    const Uint32* prev[2] = {P.prevKeys[0], P.prevKeys[1]};
-    vAutoSwitchPrevRestored = P.prevRestored && P.prevN >= 1;
-    bool same = P.undoneCount > 0 && count == P.undoneCount && !memcmp(P.enKeys, P.undoneKeys, count * sizeof(Uint32));
-    if (wordEnd) P.undoneCount = 0;   // the word Backspace put back, finished unchanged: it stays as typed (D32)
-    bool converted = fixAt && valid && count >= 2 && !same &&
-        (getenv("SIM_NO_LOOKBACK") ? vAutoSwitchCheckEnglishWord(P.enKeys, count) : vAutoSwitchCheckEnglishWord(P.enKeys, count, prev, P.prevCounts, P.prevN));
-    if (!converted && wordEnd && valid && count >= 2) earlyWord(vAutoSwitchWordSide(P.enKeys, count));
-    if (!converted && key == KEY_SPACE && valid && count >= 1) {
-        P.prevRestored = false;
-        memcpy(P.prevKeys[1], P.prevKeys[0], sizeof(P.prevKeys[0])); P.prevCounts[1] = P.prevCounts[0];
-        memcpy(P.prevKeys[0], P.enKeys, count * sizeof(Uint32)); P.prevCounts[0] = count; if (P.prevN < 2) P.prevN++;
-    } else P.prevN = 0;
+    const Uint32* prev[2] = {P.enBuf.prevKeys[0], P.enBuf.prevKeys[1]};
+    vAutoSwitchPrevRestored = P.enBuf.prevRestored && P.enBuf.prevN >= 1;
+    bool same = P.enBuf.undoneCount > 0 && count == P.enBuf.undoneCount && P.enBuf.extraLetters == 0 &&
+                P.enBuf.doublePrefixChars == 0 && !memcmp(P.enBuf.keys, P.enBuf.undoneKeys, count * sizeof(Uint32));
+    if (wordEnd) P.enBuf.undoneCount = 0;   // the word Backspace put back, finished unchanged: it stays as typed (D32)
+    bool converted = fixAt && valid && count >= 2 && !same && !restoredUnchanged &&
+        (getenv("SIM_NO_LOOKBACK") ? vAutoSwitchCheckEnglishWord(P.enBuf.keys, count) : vAutoSwitchCheckEnglishWord(P.enBuf.keys, count, prev, P.enBuf.prevCounts, P.enBuf.prevN));
+    if (!converted && wordEnd && valid && count >= 2) earlyWord(vAutoSwitchWordSide(P.enBuf.keys, count));
     if (converted) {
+        P.enBuf.reset(true);
         int corrected = H->newCharCount;
         applyOutput(key, shift);
         rememberFix(corrected, key, shift);
         switchTo(1);
         return;
     }
+    P.enBuf.commitDelimiter(key, shift);
     char16_t ch = typedChar(key, shift); if (ch) P.screen.push_back(ch);
 }
 
 static void hotkey() {                        // switchLanguage(): a plain switch (undo is Backspace)
     P.undoActive = false;
-    P.enCount = 0; P.enValid = true; P.prevN = 0; P.enAfterDouble = false; P.navOffset = 0; vAutoSwitchForget(); P.runCount = 0;
+    P.enBuf.reset(true); vAutoSwitchForget(); P.runCount = 0;
     vLanguage = vLanguage ? 0 : 1;
     startNewSession();
 }

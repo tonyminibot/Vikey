@@ -117,6 +117,8 @@ extern Uint32 vAutoSwitchRestoredKeys[];
 extern int vAutoSwitchRestoredCount;
 /** Set by the platform: the previous word passed to vAutoSwitchCheckEnglishWord was put back to English by auto switch. */
 extern bool vAutoSwitchPrevRestored;
+/** Whether the current Vietnamese-mode word started at a valid word boundary (not inside foo.bar or my_var). */
+bool vAutoSwitchWasWordStart();
 /** Capitalised mid-sentence counts for ties (D37, experiment): "form<TAB>count" lines. */
 void vAutoSwitchSetCapitalised(const char* path, const int& minCount);
 
