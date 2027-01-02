@@ -2327,8 +2327,14 @@ void vKeyHandleEvent(const vKeyEvent& event,
                     if (pos >= 0) {
                         memmove(KeyStates + pos, KeyStates + pos + 1, (_stateIndex - 1 - pos) * sizeof(Uint32));
                         _stateIndex--;
-                        for (int d = 0; d < _asDropN; d++) if (_asDropPos[d] > pos) _asDropPos[d]--;
-                        while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                        if (pos == _stateIndex) {
+                            // Tail deletion: discard any trailing drop that sat after the removed last key.
+                            while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                        } else {
+                            // Mid-buffer deletion: rebase surviving drops after pos, then clamp to new length.
+                            for (int d = 0; d < _asDropN; d++) if (_asDropPos[d] > pos) _asDropPos[d]--;
+                            while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                        }
                     } else {
                         _stateIndex--;
                         while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
@@ -2464,14 +2470,17 @@ static bool asIsVowelLetter(char c) {
 
 /** For an unlisted word with a doubled tone key (s/f/r/x/j), decide whether keeping both presses is
  *  plausible English rather than a Telex tone-undo double-tap ("conffluence" -> keep "confluence"). */
-static bool asIsPlausibleEnglishDouble(const char* rawFull, int total, int first, int prefixLen) {
+static bool asIsPlausibleEnglishDouble(const Uint32* full, const char* rawFull, int total, int first, int prefixLen) {
     // Non-adjacent presses (e.g. curarize, sororize, resets) are two separate letters, not a double-tap.
     if (first < prefixLen - 2) return true;
+    // A lowercase-to-uppercase transition between the two presses (confFile, boxXmin) is a camelCase
+    // word boundary, not a Telex double-tap.
+    if (!(full[first] & CAPS_MASK) && (full[first + 1] & CAPS_MASK)) return true;
     char c = rawFull[first];
     if (c == 'x' || c == 'j') return false;
-    // Adjacent ff / rr / ss right after a consonant (nff in conffluence, kff in workfflow) is virtually
-    // never a real English stem; require a vowel immediately before the doubled letter.
-    if (first == 0 || !asIsVowelLetter(rawFull[first - 1])) return false;
+    // Adjacent ff / rr right after a consonant (nff in conffluence/conffluent/inffra) is virtually never
+    // a real lowercase English stem; keep consonant-preceded ss for compounds like transsplicing.
+    if ((c == 'f' || c == 'r') && (first == 0 || !asIsVowelLetter(rawFull[first - 1]))) return false;
     // After a vowel, English "ff" only precedes end-of-word, a vowel, 'l' or 'r' (not "kaffka", "crafft").
     if (c == 'f' && prefixLen < total) {
         char next = rawFull[prefixLen];
@@ -2500,7 +2509,7 @@ bool vAutoSwitchFixDoubledKey(const Uint32* keys, const int& count) {
     if (_asDoubleBoth && !enFull && enSingle) { fixed = single; fixedCount = m; }            //"mixx" -> "mix"
     else if (!_asDoubleBoth &&
              (enFull || (!enSingle && (!asFewCapitals(full, total) ||
-                                       (asIsPlausibleEnglishDouble(rawFull, total, _asDoubleFirst, n) &&
+                                       (asIsPlausibleEnglishDouble(full, rawFull, total, _asDoubleFirst, n) &&
                                         (asHasInternalCapital(full, total) ||
                                          asHasLiteralWordShape(full, total, false))))))) {
         // Keep a recognized literal even when deleting the key also spells
