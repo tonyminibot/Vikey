@@ -2312,14 +2312,37 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 restoreLastTypingState();
             }
         } else {
-            if (_stateIndex > 0) {
-                _stateIndex--;
-                while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
-            }
             if (_index > 0){
                 _index--;
                 //the letter that went was made from several keys and what's left is plain letters: the keys are those letters
                 bool several = (TypingWord[_index] & (TONE_MASK | TONEW_MASK | MARK_MASK)) != 0;
+                if (!several && !(TypingWord[_index] & (STANDALONE_MASK | CHAR_CODE_MASK)) && _longWordHelper.empty() && _stateIndex > 0) {
+                    // Remove the deleted plain letter from KeyStates rather than blindly popping a trailing tone key
+                    // (e.g. "còn" ⌫ removes 'n' while keeping 'f', avoiding "connfluence" when retyping 'n').
+                    Uint16 removedKey = CHR(_index);
+                    int pos = -1;
+                    for (int x = _stateIndex - 1; x >= 0; x--) {
+                        if ((KeyStates[x] & CHAR_MASK) == removedKey) { pos = x; break; }
+                    }
+                    if (pos >= 0) {
+                        memmove(KeyStates + pos, KeyStates + pos + 1, (_stateIndex - 1 - pos) * sizeof(Uint32));
+                        _stateIndex--;
+                        if (pos == _stateIndex) {
+                            // Tail deletion: discard any trailing drop that sat after the removed last key.
+                            while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                        } else {
+                            // Mid-buffer deletion: rebase surviving drops after pos, then clamp to new length.
+                            for (int d = 0; d < _asDropN; d++) if (_asDropPos[d] > pos) _asDropPos[d]--;
+                            while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                        }
+                    } else {
+                        _stateIndex--;
+                        while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                    }
+                } else if (_stateIndex > 0) {
+                    _stateIndex--;
+                    while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
+                }
                 bool plain = true;
                 for (int x = 0; x < _index && plain; x++) plain = (TypingWord[x] & (TONE_MASK | TONEW_MASK | MARK_MASK | STANDALONE_MASK | CHAR_CODE_MASK)) == 0;
                 if (several && plain && _longWordHelper.empty()) asResyncStates();
@@ -2334,6 +2357,9 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 }
                 if (vCheckSpelling)
                     checkSpelling();
+            } else if (_stateIndex > 0) {
+                _stateIndex--;
+                while (_asDropN > 0 && _stateIndex < _asDropPos[_asDropN - 1]) _asDropN--;
             }
             hBPC = 0;
             hNCC = 0;
