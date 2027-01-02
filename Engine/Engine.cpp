@@ -515,7 +515,6 @@ void restoreLastTypingState() {
                 //too, or a restore at the next space put back only the keys typed since ("việt." ⌫ "nam " gave "nam")
                 _stateIndex = 0;
                 _statesLost = !asResyncStates();   //keys can't be rebuilt for the whole word: never restore it
-                if (vCheckSpelling) checkSpelling();
             }
         }
     }

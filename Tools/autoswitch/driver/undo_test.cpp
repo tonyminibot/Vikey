@@ -56,7 +56,8 @@ int main() {
         {"booj source vaay <<j ", "bộ source vậy ", "typing on: the whole word is checked again (Tony 2026-10-29)"},
         {"booj source vaay << ", "bộ source vaay ", "the same word again stays as typed"},
         {"booj source vaay << < ", "bộ source vaay ", "reopening an unchanged undone word keeps it as typed"},
-        {"booj source vaay << <j ", "bộ source vậy ", "editing a reopened undone word allows conversion again"},
+        {"booj source vaay << <j ", "bộ source vaayj ", "editing a word reached across a space stays as typed"},
+        {"booj source vaay << <<<<<vaayj ", "bộ source vậy ", "deleting the whole reopened word lets the replacement convert"},
         {"booj source vaay <<<", "bộ source vaa", "third Backspace deletes a letter of the typed keys"},
         {"booj source vaay < ", "bộ source vây ", "space again: the fix stays"},
         {"xin |hello|<s", "xin hells", "after a switch Backspace doesn't reopen xin (was xin heín)"},
@@ -65,7 +66,7 @@ int main() {
         {"his his his ", "hí hí hí ", "and again (D69)"},
         {"his his <,", "hí hí,", "Backspace to add a comma keeps both (D69)"},
         {"test khoongg <<<<<<<<khoong ", "test không ", "retyping after deleting a mistyped word and its space converts without deleting the preceding space"},
-        {"test khoongg << ", "test không ", "Backspace over space reopens the mistyped word in English mode"},
+        {"test khoongg << ", "test khoong ", "editing a word reached across a space stays as typed"},
         {"server  <khoong ", "server không ", "deleting a second space keeps the word start valid"},
         {"xin err<<<chaof ", "xin chào ", "deleting a mid-word doubled-key switch restores the word start"},
     };

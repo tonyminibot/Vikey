@@ -1,4 +1,4 @@
-// Verifies English-mode Backspace history and Accessibility caret-boundary fallback in VikeyCore.mm.
+// Verifies English-mode Backspace history and zero Accessibility text reads in VikeyCore.mm.
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 #include "Engine.h"
@@ -15,7 +15,6 @@ extern "C" {
 extern int vPerformLayoutCompat;
 
 static NSTextView* editor;
-static bool simulateSecureField = false;
 static int axTextReads = 0;
 
 @interface EBAppFixture : NSObject
@@ -25,53 +24,24 @@ static int axTextReads = 0;
 @implementation EBAppFixture
 @end
 
-// Stub Accessibility against `editor` so AXCaretAtWordStart exercises the real CFRange + character lookup path.
+// Stub Accessibility: verify Vikey never reads field text or selection during English-mode Backspace handling.
 AXUIElementRef AXUIElementCreateSystemWide(void) {
     return (AXUIElementRef)CFRetain((__bridge CFTypeRef)@"system-wide");
 }
 
 AXError AXUIElementSetMessagingTimeout(AXUIElementRef, float) { return kAXErrorSuccess; }
 
-AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef* value) {
+AXError AXUIElementCopyAttributeValue(AXUIElementRef, CFStringRef attribute, CFTypeRef*) {
     if (CFEqual(attribute, kAXFocusedApplicationAttribute)) return kAXErrorNoValue;
-    if (CFEqual(attribute, kAXFocusedUIElementAttribute)) {
-        *value = CFRetain((__bridge CFTypeRef)@"editor-element");
-        return kAXErrorSuccess;
-    }
-    if (CFEqual(attribute, kAXSubroleAttribute)) {
-        if (simulateSecureField) {
-            *value = CFRetain(kAXSecureTextFieldSubrole);
-            return kAXErrorSuccess;
-        }
-        return kAXErrorAttributeUnsupported;
-    }
-    if (CFEqual(attribute, kAXSelectedTextRangeAttribute)) {
+    if (CFEqual(attribute, kAXSelectedTextRangeAttribute) || CFEqual(attribute, kAXValueAttribute)) {
         axTextReads++;
-        NSRange sel = editor.selectedRange;
-        CFRange cf = CFRangeMake((CFIndex)sel.location, (CFIndex)sel.length);
-        *value = AXValueCreate((AXValueType)kAXValueCFRangeType, &cf);
-        return kAXErrorSuccess;
-    }
-    if (CFEqual(attribute, kAXValueAttribute)) {
-        axTextReads++;
-        *value = CFRetain((__bridge CFTypeRef)(editor.string ?: @""));
-        return kAXErrorSuccess;
     }
     return kAXErrorAttributeUnsupported;
 }
 
-AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef, CFStringRef attribute, CFTypeRef parameter, CFTypeRef* value) {
-    if (CFEqual(attribute, kAXStringForRangeParameterizedAttribute) && CFGetTypeID(parameter) == AXValueGetTypeID()) {
-        CFRange r = {0, 0};
-        if (AXValueGetValue((AXValueRef)parameter, (AXValueType)kAXValueCFRangeType, &r)) {
-            NSString* s = editor.string ?: @"";
-            if (r.location >= 0 && r.length >= 0 && (NSUInteger)(r.location + r.length) <= s.length) {
-                *value = CFRetain((__bridge CFTypeRef)[s substringWithRange:NSMakeRange((NSUInteger)r.location, (NSUInteger)r.length)]);
-                return kAXErrorSuccess;
-            }
-        }
-    }
-    return kAXErrorFailure;
+AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef, CFStringRef attribute, CFTypeRef, CFTypeRef*) {
+    if (CFEqual(attribute, kAXStringForRangeParameterizedAttribute)) axTextReads++;
+    return kAXErrorAttributeUnsupported;
 }
 
 CFArrayRef CGWindowListCopyWindowInfo(CGWindowListOption, CGWindowID) {
@@ -178,37 +148,30 @@ int main() {
         typeSeq("test khoongg <<<<<<<<khoong ");
         passed &= expectResult("Delete mistyped word after English and retype", @"test không ");
 
-        // 2. Mash extra Backspaces past index 0 of an empty field, then type Vietnamese in English mode.
-        editor.string = @""; [VikeyCore resetTyping]; vLanguage = 0;
-        typeSeq("hello<<<<<<<<<<khoong ");
-        passed &= expectResult("Extra Backspaces at start of field recover via Accessibility", @"không ");
+        // 2. Editing a reopened word across a space does not auto-convert (autocorrect safety & D69).
+        editor.string = @""; [VikeyCore resetTyping]; vLanguage = 1;
+        typeSeq("test khoongg << ");
+        passed &= expectResult("Editing reopened word across space stays as typed", @"test khoong ");
 
-        // 3. Pre-existing text (e.g. clicked or Slack Up-arrow edit): delete last word back to space, then type Vietnamese.
-        editor.string = @"hello world";
-        editor.selectedRange = NSMakeRange(editor.string.length, 0);
-        [VikeyCore resetTyping]; vLanguage = 0;
-        typeSeq("<<<<<khoong ");
-        passed &= expectResult("Delete pre-existing word back to space and type Vietnamese", @"hello không ");
+        // 3. Deleting an extra space or stray digit/punctuation restores the word-start boundary.
+        editor.string = @""; [VikeyCore resetTyping]; vLanguage = 1;
+        typeSeq("server  <khoong ");
+        passed &= expectResult("Deleting extra space keeps valid word start", @"server không ");
 
-        // 4. Pre-existing code identifier after dot: delete back to dot, identifier guard must hold.
-        editor.string = @"obj.world";
-        editor.selectedRange = NSMakeRange(editor.string.length, 0);
-        [VikeyCore resetTyping]; vLanguage = 0;
-        typeSeq("<<<<<treen ");
-        passed &= expectResult("Delete pre-existing suffix back to dot keeps identifier guard", @"obj.treen ");
+        editor.string = @""; [VikeyCore resetTyping]; vLanguage = 1;
+        typeSeq("server 1<khoong ");
+        passed &= expectResult("Deleting stray digit keeps valid word start", @"server không ");
 
-        // 5. Secure text field (password input): AXCaretAtWordStart must never read text/selection from it.
-        simulateSecureField = true;
+        // 4. Backspacing past unknown pre-existing text stays conservative without reading field text via Accessibility.
         axTextReads = 0;
         editor.string = @"hello world";
         editor.selectedRange = NSMakeRange(editor.string.length, 0);
         [VikeyCore resetTyping]; vLanguage = 0;
         typeSeq("<<<<<khoong ");
-        simulateSecureField = false;
-        bool secureOk = axTextReads == 0 && [editor.string isEqualToString:@"hello khoong "];
-        printf("%s Secure text field is never read by Accessibility: reads=%d, got '%s'\n",
-               secureOk ? "PASS" : "FAIL", axTextReads, editor.string.UTF8String);
-        passed &= secureOk;
+        bool noAxOk = axTextReads == 0 && [editor.string isEqualToString:@"hello khoong "];
+        printf("%s No Accessibility text read on unknown boundary: reads=%d, got '%s'\n",
+               noAxOk ? "PASS" : "FAIL", axTextReads, editor.string.UTF8String);
+        passed &= noAxOk;
 
         return passed ? 0 : 1;
     }

@@ -38,6 +38,7 @@ struct EnWordBuffer {
     bool restoredUnchanged = false;
     bool pausedMidWord = false;
     bool reopenedUndone = false;
+    bool reopenedFromHistory = false;
     bool afterShortcut = false;
 
     Uint32 undoneKeys[MAX_BUFF];
@@ -63,6 +64,7 @@ struct EnWordBuffer {
         bool restoredUnchanged;
         bool pausedMidWord;
         bool reopenedUndone;
+        bool reopenedFromHistory;
         int histLen;
         EnHistItem hist[EN_HIST_CAP];
     };
@@ -105,21 +107,14 @@ struct EnWordBuffer {
     }
 
     bool isValidWord() const {
-        return currentStartValid() && extraLetters == 0 && doublePrefixChars == 0 && !pausedMidWord;
+        return currentStartValid() && extraLetters == 0 && doublePrefixChars == 0 &&
+               !pausedMidWord && !reopenedFromHistory;
     }
 
     bool isUndoneWord() const {
         if (reopenedUndone) return true;
         return undoneCount > 0 && count == undoneCount && extraLetters == 0 &&
                doublePrefixChars == 0 && !memcmp(keys, undoneKeys, count * sizeof(Uint32));
-    }
-
-    bool isEmptyAtUnknownBoundary() const {
-        return !hasOpenWord() && histLen == 0 && !baseValid;
-    }
-
-    void setBaseValid(bool valid) {
-        if (histLen == 0) baseValid = valid;
     }
 
     void clearOpenWord() {
@@ -130,6 +125,7 @@ struct EnWordBuffer {
         restoredUnchanged = false;
         pausedMidWord = false;
         reopenedUndone = false;
+        reopenedFromHistory = false;
         afterShortcut = false;
     }
 
@@ -262,6 +258,7 @@ struct EnWordBuffer {
             nav.restoredUnchanged = restoredUnchanged;
             nav.pausedMidWord = pausedMidWord;
             nav.reopenedUndone = reopenedUndone;
+            nav.reopenedFromHistory = reopenedFromHistory;
             nav.histLen = histLen;
             if (histLen > 0) memcpy(nav.hist, hist, histLen * sizeof(EnHistItem));
             clearOpenWord();
@@ -285,6 +282,7 @@ struct EnWordBuffer {
                 restoredUnchanged = nav.restoredUnchanged;
                 pausedMidWord = nav.pausedMidWord;
                 reopenedUndone = nav.reopenedUndone;
+                reopenedFromHistory = nav.reopenedFromHistory;
                 histLen = nav.histLen;
                 if (histLen > 0) memcpy(hist, nav.hist, histLen * sizeof(EnHistItem));
                 syncPrev();
@@ -313,20 +311,20 @@ struct EnWordBuffer {
             extraLetters--;
             restoredUnchanged = false;
             reopenedUndone = false;
-            if (!hasOpenWord()) pausedMidWord = false;
+            if (!hasOpenWord()) { pausedMidWord = false; reopenedFromHistory = false; }
             return;
         }
         if (count > 0) {
             count--;
             restoredUnchanged = false;
             reopenedUndone = false;
-            if (!hasOpenWord()) pausedMidWord = false;
+            if (!hasOpenWord()) { pausedMidWord = false; reopenedFromHistory = false; }
             return;
         }
         if (doublePrefixChars > 0) {
             afterDouble = false;
             doublePrefixChars--;
-            if (!hasOpenWord()) pausedMidWord = false;
+            if (!hasOpenWord()) { pausedMidWord = false; reopenedFromHistory = false; }
             return;
         }
         if (histLen > 0) {
@@ -341,6 +339,10 @@ struct EnWordBuffer {
                 restoredUnchanged = w.restored;
                 pausedMidWord = w.pausedMidWord;
                 reopenedUndone = w.undone;
+                // Do not auto-convert a word reached by Backspace across a delimiter (the app may have
+                // autocorrected it after the space, and D69 forgets a word once Backspace enters it).
+                // Deleting all of its characters clears this flag and restores the boundary before it.
+                reopenedFromHistory = hasOpenWord();
             }
             syncPrev();
             return;
@@ -351,6 +353,7 @@ struct EnWordBuffer {
         restoredUnchanged = false;
         pausedMidWord = false;
         reopenedUndone = false;
+        reopenedFromHistory = false;
         if (!afterShortcut) baseValid = false;
     }
 

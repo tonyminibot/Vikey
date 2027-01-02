@@ -1157,67 +1157,6 @@ extern "C" {
         return _otherInputLanguage;
     }
 
-    /// When Vikey didn't see what precedes the caret (e.g. after arrowing, clicking + deleting pre-existing text,
-    /// or mashing Backspace past index 0), ask Accessibility once at the start of the word whether the caret sits at
-    /// index 0 or right after whitespace / an opening quote or bracket. Returns false if Accessibility cannot tell.
-    static bool AXCaretAtWordStart() {
-        if (IsSecureEventInputEnabled()) return false;   // never read from password / secure fields
-        static AXUIElementRef systemWide = NULL;
-        if (!systemWide) {
-            systemWide = AXUIElementCreateSystemWide();
-            AXUIElementSetMessagingTimeout(systemWide, 0.02);
-        }
-        CFTypeRef focused = NULL;
-        if (AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute, &focused) != kAXErrorSuccess || !focused)
-            return false;
-        AXUIElementSetMessagingTimeout((AXUIElementRef)focused, 0.02);
-        // Also skip secure text fields even if the app didn't enable global Secure Event Input.
-        CFTypeRef subrole = NULL;
-        if (AXUIElementCopyAttributeValue((AXUIElementRef)focused, kAXSubroleAttribute, &subrole) == kAXErrorSuccess && subrole) {
-            bool isSecure = CFGetTypeID(subrole) == CFStringGetTypeID() && CFEqual((CFStringRef)subrole, kAXSecureTextFieldSubrole);
-            CFRelease(subrole);
-            if (isSecure) { CFRelease(focused); return false; }
-        }
-        CFTypeRef rangeVal = NULL;
-        bool ok = false;
-        if (AXUIElementCopyAttributeValue((AXUIElementRef)focused, kAXSelectedTextRangeAttribute, &rangeVal) == kAXErrorSuccess && rangeVal) {
-            CFRange range = {0, 0};
-            if (CFGetTypeID(rangeVal) == AXValueGetTypeID() && AXValueGetValue((AXValueRef)rangeVal, (AXValueType)kAXValueCFRangeType, &range)) {
-                auto isStartChar = [](UniChar c) -> bool {
-                    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x00A0 ||
-                           c == '(' || c == '[' || c == '{' || c == '"' || c == '\'';
-                };
-                if (range.location == 0) {
-                    ok = true;
-                } else if (range.location > 0) {
-                    CFRange prevRange = CFRangeMake(range.location - 1, 1);
-                    AXValueRef param = AXValueCreate((AXValueType)kAXValueCFRangeType, &prevRange);
-                    if (param) {
-                        CFTypeRef strVal = NULL;
-                        if (AXUIElementCopyParameterizedAttributeValue((AXUIElementRef)focused, kAXStringForRangeParameterizedAttribute, param, &strVal) == kAXErrorSuccess && strVal) {
-                            if (CFGetTypeID(strVal) == CFStringGetTypeID() && CFStringGetLength((CFStringRef)strVal) >= 1) {
-                                ok = isStartChar(CFStringGetCharacterAtIndex((CFStringRef)strVal, 0));
-                            }
-                            CFRelease(strVal);
-                        } else if (range.location <= 4096) {
-                            CFTypeRef fullVal = NULL;
-                            if (AXUIElementCopyAttributeValue((AXUIElementRef)focused, kAXValueAttribute, &fullVal) == kAXErrorSuccess && fullVal) {
-                                if (CFGetTypeID(fullVal) == CFStringGetTypeID() && CFStringGetLength((CFStringRef)fullVal) >= range.location) {
-                                    ok = isStartChar(CFStringGetCharacterAtIndex((CFStringRef)fullVal, range.location - 1));
-                                }
-                                CFRelease(fullVal);
-                            }
-                        }
-                        CFRelease(param);
-                    }
-                }
-            }
-            CFRelease(rangeVal);
-        }
-        CFRelease(focused);
-        return ok;
-    }
-
     /// English mode key: collect the word; at its end ask the engine whether it was Vietnamese.
     /// Returns true when the key was consumed (the word was replaced and the break key re-sent).
     static bool HandleEnglishKeyForAutoSwitch() {
@@ -1234,7 +1173,6 @@ extern "C" {
         }
         _enBuf.navOffset = 0;
         if (IsLetterKey(_keycode)) {
-            if (_enBuf.isEmptyAtUnknownBoundary()) _enBuf.setBaseValid(AXCaretAtWordStart());
             _enBuf.onLetter(_keycode, caps);
             return false;
         }
@@ -1243,7 +1181,6 @@ extern "C" {
             return false;
         }
         if (IS_NUMBER_KEY(_keycode) && !shift) {   // digits after a space start a word of their own ("5trawm" -> "5trăm", D33); glued to letters, a code
-            if (_enBuf.isEmptyAtUnknownBoundary()) _enBuf.setBaseValid(AXCaretAtWordStart());
             _enBuf.onDigit();
             return false;
         }
@@ -1440,7 +1377,7 @@ extern "C" {
             if (vUseSmartSwitchKey && (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
                 NudgeSiteCheck();
             }
-            if ((vAutoSwitchByTyping || _autoPausePending) && HandleEnglishKeyForAutoSwitch())
+            if ((vAutoSwitchByTyping || (_autoPausePending && AutoSwitchForApp(_frontMostApp))) && HandleEnglishKeyForAutoSwitch())
                 return NULL;
             return event;
         }
