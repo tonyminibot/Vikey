@@ -242,3 +242,6 @@ D69	1	his his {}his 	hí hí hí 	1	← → back to the same spot: the word afte
 D69	1	his his {his 	hí hí his 	0	typed after moving away (← only): no repeat, "his" is English again
 D69	1	his his <,	hí hí,	1	Backspace over the space and a comma: the repeated word stays Vietnamese
 D69	1	his his <<<<<<his 	his 	0	Backspace through both words: a lone "his" is English again
+D50	1	toans<nk 	toasnk 	0	Backspace on plain final letter of a toned word removes that letter from KeyStates instead of duplicating it
+D50	1	seee<k 	sek 	1	Backspace on last recorded key prunes obsolete trailing dropped key before typing further
+D50	1	aaa<nalytic 	analytic 	0	Backspace on last recorded key prunes obsolete trailing dropped vowel before typing further
