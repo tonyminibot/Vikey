@@ -10,6 +10,7 @@
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 #import "Engine.h"
+#import "EnWordBuffer.h"
 #import "VikeyCore.h"
 
 /// The switch sound (Tony picked "sparkle", 2026-10-29): two tiny notes, rising into Vietnamese, falling into English.
@@ -116,12 +117,9 @@ extern "C" {
 
     // ---- Auto switch by typing ----------------------------------------------------------
     // The engine decides when a word belongs to the other language. This layer collects the
-    // raw keys of the current word in English mode, sends the engine's output, flips the
-    // language, and lets the switch hotkey undo an automatic correction right after it happens.
-    static Uint32 _enKeys[MAX_BUFF];
-    static int _enCount = 0;
-    static bool _enValid = true;   // false when the word isn't whole (started mid-word, edited past its start, has digits)
-    static bool _enAfterShortcut = false; // last key was a ⌘/⌃ shortcut (select all, cut...): Backspace then deletes a selection
+    // raw keys of the current word (and recent words/delimiters) in English mode, sends the
+    // engine's output, flips the language, and lets Backspace undo an automatic correction.
+    static EnWordBuffer _enBuf;
 
     struct AutoFixUndo {
         bool active;
@@ -133,9 +131,6 @@ extern "C" {
         Uint32 keys[MAX_BUFF];     // the keys of the original word (English mode can go on typing it after an undo)
         int keyCount;
     };
-    // after an undo the restored word stays the current word; finishing it unchanged doesn't redo the fix
-    static Uint32 _undoneKeys[MAX_BUFF];
-    static int _undoneCount = 0;
     static AutoFixUndo _autoFixUndo = {};
 
     static bool UndoAutoFixWithBackspace();
@@ -149,31 +144,8 @@ extern "C" {
     static void TLAuto(NSString* rule, int to);
     void TLManual(NSString* via, int to);
 
-    // words typed just before the current one in English mode, most recent first (look-back)
-    static Uint32 _enPrevKeys[2][MAX_BUFF];
-    static int _enPrevCounts[2];
-    static int _enPrevN = 0;
-    static bool _enPrevRestored = false;   // _enPrevKeys[0] was put back to English by auto switch (D35)
-
-    /// Starts a new English-mode word; the previous words stay for look-back.
-    static void StartEnglishWord(bool valid) {
-        _enCount = 0;
-        _enValid = valid;
-        _enAfterShortcut = false;
-    }
-
-    /// Starts over: no current word and nothing to look back on.
-    static bool _enAfterDouble = false;   // the current English word began in Vietnamese and switched on a doubled tone key
-    // ← then → back to the same spot inside a word: the English word is still the one being typed (D51)
-    static Uint32 _enNavKeys[MAX_BUFF]; static int _enNavCount = 0, _enNavPrevN = 0, _enNavOffset = 0;
-    static bool _enNavValid = true, _enNavAfterDouble = false;
-
     static void ResetEnglishWord(bool valid) {
-        _enAfterDouble = false;
-        _undoneCount = 0;
-        StartEnglishWord(valid);
-        _enPrevN = 0;
-        _enNavOffset = 0;   // a click or a switch while away: → must not bring the old word back at the new spot (D51)
+        _enBuf.reset(valid);
         vAutoSwitchForget();
     }
 
@@ -393,6 +365,7 @@ extern "C" {
     // ---- Pause auto switch after a manual switch ----------------------------------------
     // The user just chose the language by hand: for 5 s auto switch stays out of the way (D21).
     static CFAbsoluteTime _autoPauseUntil = 0;
+    static bool _autoPausePending = false;
 
     static bool AutoSwitchPaused() { return CFAbsoluteTimeGetCurrent() < _autoPauseUntil; }
 
@@ -400,11 +373,13 @@ extern "C" {
         id v = [[NSUserDefaults standardUserDefaults] objectForKey:@"PauseAutoAfterManual"];
         if (v != nil && ![v boolValue]) return;
         _autoPauseUntil = CFAbsoluteTimeGetCurrent() + 5;
+        _autoPausePending = true;
         vAutoSwitchByTyping = 0;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (AutoSwitchPaused()) return;   // a later manual switch extended it
+            _autoPausePending = false;
             vAutoSwitchByTyping = AutoSwitchForApp(_frontMostApp);
-            StartEnglishWord(false);          // the word being typed now wasn't followed from its start
+            _enBuf.onPauseExpired();          // skip any word currently mid-typing; after a space the next word is checked
         });
     }
 
@@ -436,7 +411,7 @@ extern "C" {
         if ((on ? 1 : 0) == AutoSwitchGlobal()) [m removeObjectForKey:app]; else m[app] = @(on ? 1 : 0);
         [d setObject:m forKey:kAutoSwitchPerApp];
         if (!AutoSwitchPaused()) vAutoSwitchByTyping = AutoSwitchForApp(app);
-        StartEnglishWord(false);   // the word being typed now wasn't followed from its start
+        _enBuf.reset(false);   // discard stale history and require a fresh boundary
     }
 
     void VKLoadSettings() {
@@ -853,15 +828,6 @@ extern "C" {
         SendNewCharString();
     }
 
-    static bool IsWhitespaceKey(const Uint16& key) {
-        return key == KEY_SPACE || key == KEY_RETURN || key == KEY_ENTER || key == KEY_TAB;
-    }
-
-    /// After these the next word is a whole word: whitespace, or an opening ( [ { " '.
-    static bool IsWordStartKey(const Uint16& key, bool shift) {
-        return IsWhitespaceKey(key) || (key == KEY_9 && shift) || key == KEY_LEFT_BRACKET || key == KEY_QUOTE;
-    }
-
     static bool IsLetterKey(const Uint16& key) {
         switch (key) {
             case KEY_A: case KEY_B: case KEY_C: case KEY_D: case KEY_E: case KEY_F: case KEY_G: case KEY_H: case KEY_I:
@@ -1159,15 +1125,13 @@ extern "C" {
             VKLanguageChanged(YES);
         }
         startNewSession();
-        ResetEnglishWord(false); // the cursor is at the end of a word we didn't see typed
+        vAutoSwitchForget();
         //back in English with the typed keys on screen: they are the current word again, so typing on
         //("vaay" + "j") is checked as a whole ("vaayj" -> "vậy"); the same word again stays as typed
         if (vLanguage == 0 && _autoFixUndo.keyCount > 0) {
-            memcpy(_enKeys, _autoFixUndo.keys, _autoFixUndo.keyCount * sizeof(Uint32));
-            _enCount = _autoFixUndo.keyCount;
-            _enValid = true;
-            memcpy(_undoneKeys, _autoFixUndo.keys, _autoFixUndo.keyCount * sizeof(Uint32));
-            _undoneCount = _autoFixUndo.keyCount;
+            _enBuf.onUndoToEnglish(_autoFixUndo.keys, _autoFixUndo.keyCount);
+        } else {
+            _enBuf.reset(false);
         }
         return true;
     }
@@ -1181,19 +1145,12 @@ extern "C" {
         vAutoSwitchForget();
     }
 
-    static void ApplyAutoSwitchToEnglish(int correctedCount, bool atWordBreak) {
+    static void ApplyAutoSwitchToEnglish(int correctedCount, bool atWordBreak, bool wasWordStart) {
         vAutoSwitchRequest = -1;
         if (atWordBreak) RememberAutoFix(correctedCount); else _autoFixUndo.active = false;
         AutoSwitchTo(0, atWordBreak ? @"vi_word_to_en" : @"double_key");
-        ResetEnglishWord(atWordBreak && IsWhitespaceKey(_keycode)); // mid-word: the rest of this word is not a whole word
-        //D35: the word just put back to English is the previous word for look-back ("em is" + "ạ" -> "em í ạ")
-        if (atWordBreak && _keycode == KEY_SPACE && vAutoSwitchRestoredCount > 0) {
-            memcpy(_enPrevKeys[0], vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32));
-            _enPrevCounts[0] = vAutoSwitchRestoredCount;
-            _enPrevN = 1;
-            _enPrevRestored = true;
-        }
-        _enAfterDouble = !atWordBreak;   // at its end, "mixx" may become "mix"
+        bool shift = (_flag & kCGEventFlagMaskShift) != 0;
+        _enBuf.onAutoSwitchFromVi(correctedCount, atWordBreak, _keycode, shift, wasWordStart);
     }
 
     static bool OtherInputSourceActive() {
@@ -1205,86 +1162,56 @@ extern "C" {
     static bool HandleEnglishKeyForAutoSwitch() {
         if ((OTHER_CONTROL_KEY) && !PLAIN_ARROW) {
             ResetEnglishWord(true);
-            _enAfterShortcut = (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl)) != 0;
+            _enBuf.afterShortcut = (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl)) != 0;
             return false;
         }
         bool shift = _flag & kCGEventFlagMaskShift;
         bool caps = shift || (_flag & kCGEventFlagMaskAlphaShift);
         if ((_keycode == KEY_LEFT || _keycode == KEY_RIGHT) && !shift) {   // D51: ← → round trip inside a word
-            if (_keycode == KEY_LEFT && _enNavOffset == 0 && (_enCount > 0 || _enPrevN > 0)) {
-                memcpy(_enNavKeys, _enKeys, _enCount * sizeof(Uint32)); _enNavCount = _enCount; _enNavValid = _enValid;
-                _enNavAfterDouble = _enAfterDouble; _enNavPrevN = _enPrevN; _enNavOffset = -1;
-                StartEnglishWord(false); _enAfterDouble = false; _enPrevN = 0;
-                return false;
-            }
-            if (_enNavOffset < 0) {
-                if (_keycode == KEY_LEFT) _enNavOffset--;
-                else if (++_enNavOffset == 0) {   // back at the word's end: it's that word again
-                    memcpy(_enKeys, _enNavKeys, _enNavCount * sizeof(Uint32)); _enCount = _enNavCount; _enValid = _enNavValid;
-                    _enAfterDouble = _enNavAfterDouble; _enPrevN = _enNavPrevN;
-                }
-                return false;
-            }
+            _enBuf.onPlainArrow(_keycode);
+            return false;
         }
-        _enNavOffset = 0;
+        _enBuf.navOffset = 0;
         if (IsLetterKey(_keycode)) {
-            if (_enCount < MAX_BUFF - 2) _enKeys[_enCount++] = _keycode | (caps ? CAPS_MASK : 0);
-            else _enValid = false;
-            _enAfterShortcut = false;
+            _enBuf.onLetter(_keycode, caps);
             return false;
         }
         if (_keycode == KEY_DELETE) {
-            if (_enCount == 0) { _enPrevN = 0; _enAfterDouble = false; } // editing the previous word
-            if (_enCount > 0) _enCount--;
-            else if (!_enAfterShortcut) _enValid = false; // deleting into the previous word: we don't know its letters
+            _enBuf.onBackspace();
             return false;
         }
         if (IS_NUMBER_KEY(_keycode) && !shift) {   // digits after a space start a word of their own ("5trawm" -> "5trăm", D33); glued to letters, a code
-            _enValid = _enCount == 0 && _enValid;
-            _enCount = 0;
-            _enPrevN = 0;
-            _enAfterDouble = false;
+            _enBuf.onDigit();
             return false;
         }
         bool wordEnd = _keycode == KEY_SPACE || _keycode == KEY_COMMA || _keycode == KEY_DOT || _keycode == KEY_SEMICOLON ||
                        _keycode == KEY_RETURN || _keycode == KEY_ENTER || (shift && (_keycode == KEY_SLASH || _keycode == KEY_1 || _keycode == KEY_QUOTE || _keycode == KEY_0));
         // Enter sends what's on screen (D62): it ends the word but never fixes it; a word to fix gets a space or . first
         bool fixAt = wordEnd && _keycode != KEY_RETURN && _keycode != KEY_ENTER;
-        int count = _enCount;
-        bool valid = _enValid;
-        bool afterDouble = _enAfterDouble;
-        _enAfterDouble = false;
-        if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(_enKeys, count)) {
-            StartEnglishWord(IsWordStartKey(_keycode, shift));
-            _enPrevN = 0;
+        bool canAutoSwitch = vAutoSwitchByTyping && !(vOtherLanguage && OtherInputSourceActive());
+        int count = _enBuf.count;
+        bool valid = _enBuf.isValidWord();
+        bool afterDouble = _enBuf.afterDouble;
+        bool restoredUnchanged = _enBuf.restoredUnchanged;
+        if (canAutoSwitch && afterDouble && fixAt && vAutoSwitchFixDoubledKey(_enBuf.keys, count)) {
             int correctedCount = pData->newCharCount;
+            _enBuf.commitDelimiter(_keycode, shift, correctedCount);
             SendEngineOutput();
             RememberAutoFix(correctedCount);
             return true;
         }
-        // the next word is whole only after whitespace; after . _ - / ( etc. it's part of an identifier or path
-        StartEnglishWord(IsWordStartKey(_keycode, shift));
-        bool checked = fixAt && valid && count >= 2 && !(vOtherLanguage && OtherInputSourceActive());
-        if (_undoneCount > 0) {   // the word just put back by Backspace, finished unchanged: keep it as typed
-            if (count == _undoneCount && !memcmp(_enKeys, _undoneKeys, count * sizeof(Uint32))) checked = false;
-            if (wordEnd) _undoneCount = 0;
+        bool sameAsUndone = _enBuf.isUndoneWord();
+        if (wordEnd) _enBuf.undoneCount = 0;
+        bool checked = canAutoSwitch && fixAt && valid && count >= 2 && !sameAsUndone && !restoredUnchanged;
+        const Uint32* previous[2] = {_enBuf.prevKeys[0], _enBuf.prevKeys[1]};
+        vAutoSwitchPrevRestored = _enBuf.prevRestored && _enBuf.prevN >= 1;
+        bool converted = checked && vAutoSwitchCheckEnglishWord(_enBuf.keys, count, previous, _enBuf.prevCounts, _enBuf.prevN);
+        if (!converted) {
+            _enBuf.commitDelimiter(_keycode, shift, -1, sameAsUndone);
+            return false;
         }
-        const Uint32* previous[2] = {_enPrevKeys[0], _enPrevKeys[1]};
-        vAutoSwitchPrevRestored = _enPrevRestored && _enPrevN >= 1;
-        bool converted = checked && vAutoSwitchCheckEnglishWord(_enKeys, count, previous, _enPrevCounts, _enPrevN);
-        // remember this word for look-back only if it was followed by a single space
-        if (!converted && _keycode == KEY_SPACE && valid && count >= 1) {
-            _enPrevRestored = false;
-            memcpy(_enPrevKeys[1], _enPrevKeys[0], sizeof(_enPrevKeys[0]));
-            _enPrevCounts[1] = _enPrevCounts[0];
-            memcpy(_enPrevKeys[0], _enKeys, count * sizeof(Uint32));
-            _enPrevCounts[0] = count;
-            if (_enPrevN < 2) _enPrevN++;
-        } else {
-            _enPrevN = 0;
-        }
-        if (!converted) return false;
 
+        _enBuf.reset(true);
         int correctedCount = pData->newCharCount;
         SendEngineOutput();
         RememberAutoFix(correctedCount);
@@ -1450,7 +1377,7 @@ extern "C" {
             if (vUseSmartSwitchKey && (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
                 NudgeSiteCheck();
             }
-            if (vAutoSwitchByTyping && HandleEnglishKeyForAutoSwitch())
+            if ((vAutoSwitchByTyping || (_autoPausePending && AutoSwitchForApp(_frontMostApp))) && HandleEnglishKeyForAutoSwitch())
                 return NULL;
             return event;
         }
@@ -1482,9 +1409,10 @@ extern "C" {
             } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
                 
                 bool autoSwitchAtBreak = vAutoSwitchRequest == 0 && !IsLetterKey(_keycode);
+                bool wasWordStart = vAutoSwitchWasWordStart();
                 int correctedCount = pData->newCharCount;
                 SendEngineOutput();
-                if (vAutoSwitchRequest == 0) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
+                if (vAutoSwitchRequest == 0) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak, wasWordStart);
             }
             
             return NULL;

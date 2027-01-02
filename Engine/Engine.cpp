@@ -1295,6 +1295,7 @@ int vAutoSwitchUndoCount = 0;
 static char _asLetter[256];
 static bool _asLetterReady = false;
 static bool _asWordStartOk = true;   //the current word began after a space, Enter, Tab or a fresh start (not inside foo.bar or my_var)
+bool vAutoSwitchWasWordStart() { return _asWordStartOk; }
 
 /* Look-back: when a word confidently switches the language, the 1-2 words typed just before it
  * (separated by single spaces) are fixed too if they were ambiguous, e.g. "thí make" -> "this make".

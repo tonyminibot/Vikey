@@ -62,7 +62,7 @@ static void backspace(int n) { for (int i = 0; i < n; i++) { key(KEY_DELETE, fal
 static void click() {
     P.undoActive = false;   // a click ends the chance to undo a fix with Backspace
     if (vLanguage == 1) vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
-    else { P.enCount = 0; P.enValid = true; P.prevN = 0; P.enAfterDouble = false; P.navOffset = 0; vAutoSwitchForget(); }
+    else { P.enBuf.reset(true); vAutoSwitchForget(); }
     guardPos = P.screen.size();
 }
 static void arrow(bool left) {

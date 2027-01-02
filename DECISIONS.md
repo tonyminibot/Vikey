@@ -5,6 +5,20 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 82. English-mode Backspace restores word-start boundaries without converting reopened words
+
+**Status:** Proposed (pull request #200). Rule cases D82.
+
+**Problem.** In English mode, Backspace at `_enCount == 0` permanently invalidated `_enValid` until a fresh space was typed. Deleting a mistyped word and its trailing space (`test khoongg <<<<<<<<khoong `), an extra space (`server  <khoong `), a stray digit/punctuation (`server 1<khoong `), or a doubled-key English prefix (`xin err<<<chaof `) left auto-switch stuck off until the user also deleted and retyped the preceding space. During the 5 s manual-switch pause (D21), finishing a word with a space also left the first word after the pause unchecked.
+
+**Decision.**
+- Track typed English-mode words and single-character delimiters in a fixed-size history buffer (`EnWordBuffer`) since the last click, manual switch, shortcut, cursor jump, or hard break.
+- Backspacing over a space, extra space, digit, punctuation, or doubled-key prefix walks back through recorded history so once the deleted word or stray delimiter is gone, the real word-start boundary (valid after whitespace/opening quote/bracket/start of field; invalid after `.`/`_`/`-`/`/` identifiers) and 1–2 word look-back context are restored.
+- **No conversion of reopened words:** Backspace across a delimiter marks the reopened word as `reopenedFromHistory`, so editing it in place never triggers auto-conversion. This keeps D69 ("Backspace into that word forgets it") intact and avoids mismatched deletes/retypes if the app autocorrected that word after the space (e.g. `teh ` → `the `, `dont ` → `don't `). Once Backspace removes every character of the reopened word, the flag clears and a newly typed word at that boundary is checked normally. **Known limitation:** because Vikey does not read the app's text field, if an app's autocorrect lengthens a word (e.g. `dont ` → `don't `) and the user backspaces by only the original tracked length + space (leaving a leftover prefix character such as `d` on screen) before typing a Vietnamese word, look-back can still delete by the recorded length of the preceding word. Clearing `prevN` after emptying a reopened word would avoid this at the cost of losing look-back after deleting a mistyped word (`check mail cos theerk <<<<<<<theer `).
+- **Pause tracking (D21):** While auto-switch is enabled for the active app, keys during the 5 s pause (and the short gap before the resume callback runs) are tracked passively without converting. Words already mid-typing when the pause expires remain excluded; a new word typed after a space converts immediately after the pause. When auto-switch is disabled for the active app, the English-mode handler does not run during the pause.
+- **No Accessibility text reads:** Vikey still does not read text from other apps' fields. Backspacing past what Vikey saw (pre-existing text or after a click/arrow jump) stays conservative.
+- **Platforms:** Implemented in `Engine/EnWordBuffer.h`, `App/Core/VikeyCore.mm` (macOS), and `Engine/Driver.cpp` (iOS and Android). Windows and Linux keep their existing behavior for now.
+
 ## 81. Voice input is back (iOS)
 
 **Status:** Agreed (2027-01-01, Tony). Undoes D79. Branch ios-voice-back.

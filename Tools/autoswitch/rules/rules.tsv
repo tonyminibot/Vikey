@@ -242,3 +242,13 @@ D69	1	his his {}his 	hí hí hí 	1	← → back to the same spot: the word afte
 D69	1	his his {his 	hí hí his 	0	typed after moving away (← only): no repeat, "his" is English again
 D69	1	his his <,	hí hí,	1	Backspace over the space and a comma: the repeated word stays Vietnamese
 D69	1	his his <<<<<<his 	his 	0	Backspace through both words: a lone "his" is English again
+D82	1	test khoongg <<<<<<<<khoong 	test không 	1	deleting a mistyped word and its space after an English word keeps the word-start boundary
+D82	1	test khoongg << 	test khoong 	0	editing a word reached by Backspace across a space does not auto-convert it (autocorrect safety and D69)
+D82	1	server  <khoong 	server không 	1	deleting an extra space leaves the cursor at a valid word start
+D82	1	server 1<khoong 	server không 	1	deleting a digit after a space restores the word-start boundary
+D82	1	server -<khoong 	server không 	1	deleting stray punctuation after a space restores the word-start boundary
+D82	1	xin err<<<chaof 	xin chào 	1	deleting a doubled-key English prefix back to the space restores the word-start boundary
+D82	1	foo.err<<<chaof 	foo.chaof 	0	deleting a doubled-key suffix after a dot preserves the identifier guard
+D82	0	hello <<<<<<khoong 	không 	1	deleting the first word and its space back to the start of the field still converts
+D82	0	check mail cos theerk <<<<<<<theer 	check mail có thể 	1	look-back context survives deleting a mistyped word and its trailing space
+D82	0	video call cos <<s 	video call cos 	0	editing a reopened word after an English neighbor preserves D22 guard

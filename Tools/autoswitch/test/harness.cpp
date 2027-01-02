@@ -1,6 +1,10 @@
 // Drives the real Vikey engine with key sequences and simulates the text field, mirroring
 // what App/Core/VikeyCore.mm does with the engine's output (Unicode code table).
 #include "Engine.h"
+#include "EnWordBuffer.h"
+#ifndef _MSC_VER   // weak: Engine.cpp has the real one; scorecard.py also builds this against older engines
+bool __attribute__((weak)) vAutoSwitchWasWordStart() { return true; }
+#endif
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -12,8 +16,7 @@ int vLanguage = 1, vSwitchKeyStatus = 0, vCheckSpelling = 1, vUseModernOrthograp
 
 static vKeyHookState* H;
 static std::u16string screen;
-static Uint32 enKeys[MAX_BUFF]; static int enCount = 0; static bool enValid = true;
-static Uint32 prevKeys[2][MAX_BUFF]; static int prevCounts[2]; static int prevN = 0; static bool prevRestored = false;
+static EnWordBuffer enBuf;
 int switches = 0;
 
 static Uint16 keyOf(char c) {
@@ -29,8 +32,6 @@ static Uint16 keyOf(char c) {
     }
     return 0xFFFF;
 }
-static bool enAfterDouble = false;
-static int enNavOff = 0;   // D51: ← count away from the English word's end; like _enNavOffset, any other key, click or switch resets it
 static bool isLetter(char c) { return c >= 'a' && c <= 'z'; }
 static char16_t charOf(Uint32 d) { return (d & CHAR_CODE_MASK) ? (char16_t)(d & 0xFFFF) : (char16_t)keyCodeToCharacter(d); }
 
@@ -45,25 +46,19 @@ static void applyOutput(Uint16 key, bool caps) {
 }
 
 static void press(char c) {
-    if (c != '{' && c != '}') enNavOff = 0;
     if (c == '{' || c == '}') {   // ← / →: the cursor moves (the screen model has no cursor: only used for round trips)
         if (vLanguage == 1) vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, c == '{' ? KEY_LEFT : KEY_RIGHT, 0, false);
-        else {   // like HandleEnglishKeyForAutoSwitch (D51): a round trip keeps the word
-            static Uint32 nk[MAX_BUFF]; static int nc = 0, np = 0; static bool nv = true, nd = false;
-            if (c == '{' && enNavOff == 0 && (enCount > 0 || prevN > 0)) { memcpy(nk, enKeys, sizeof(enKeys)); nc = enCount; nv = enValid; nd = enAfterDouble; np = prevN; enNavOff = -1;
-                                                                     enCount = 0; enValid = false; prevN = 0; enAfterDouble = false; }
-            else if (enNavOff < 0) { if (c == '{') enNavOff--; else if (++enNavOff == 0) { memcpy(enKeys, nk, sizeof(enKeys)); enCount = nc; enValid = nv; enAfterDouble = nd; prevN = np; } }
-            else { enCount = 0; enValid = false; prevN = 0; enAfterDouble = false; }
-        }
+        else enBuf.onPlainArrow(c == '{' ? KEY_LEFT : KEY_RIGHT);
         return;
     }
+    enBuf.navOffset = 0;
     if (c == '@') {   // a click (where the cursor already is): the apps' mouse-down
         if (vLanguage == 1) vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
-        else { enCount = 0; enValid = true; prevN = 0; enAfterDouble = false; vAutoSwitchForget(); }
+        else { enBuf.reset(true); vAutoSwitchForget(); }
         return;
     }
     if (c == '#') {   // the switch hotkey (⌥Z): what the apps do on a manual switch
-        vLanguage = vLanguage ? 0 : 1; startNewSession(); vAutoSwitchForget(); prevN = 0; enCount = 0; enValid = true; enAfterDouble = false;
+        vLanguage = vLanguage ? 0 : 1; startNewSession(); vAutoSwitchForget(); enBuf.reset(true);
         return;
     }
     bool shifted = c == '"' || c == ')' || c == '(' || c == '?';
@@ -77,43 +72,45 @@ static void press(char c) {
             if (key == KEY_DELETE) { if (!screen.empty()) screen.pop_back(); }
             else if (key == KEY_RETURN) screen.push_back(u'\n');
             else screen.push_back(keyCodeToCharacter(key | (caps ? CAPS_MASK : 0)));
-        } else applyOutput(key, caps);
-        if (vAutoSwitchRequest == 0) {
-            vAutoSwitchRequest = -1; vLanguage = 0; startNewSession(); vAutoSwitchForget(); prevN = 0; switches++;
-            if (key == KEY_SPACE && vAutoSwitchRestoredCount > 0) {   // D35, like the apps
-                memcpy(prevKeys[0], vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount * sizeof(Uint32)); prevCounts[0] = vAutoSwitchRestoredCount; prevN = 1; prevRestored = true; }
-            enCount = 0; enValid = (key == KEY_SPACE || key == KEY_RETURN);
-            enAfterDouble = isLetter(lc);
+        } else {
+            bool atBreak = vAutoSwitchRequest == 0 && !isLetter(lc);
+            bool wasWordStart = vAutoSwitchWasWordStart();
+            int corrected = H->newCharCount;
+            applyOutput(key, caps);
+            if (vAutoSwitchRequest == 0) {
+                vAutoSwitchRequest = -1; vLanguage = 0; startNewSession(); vAutoSwitchForget(); switches++;
+                enBuf.onAutoSwitchFromVi(corrected, atBreak, key, shifted, wasWordStart);
+            }
         }
         return;
     }
     // English mode: same logic as HandleEnglishKeyForAutoSwitch
     if (isLetter(lc)) {
-        if (enCount < MAX_BUFF - 2) enKeys[enCount++] = key | (caps ? CAPS_MASK : 0); else enValid = false;
+        enBuf.onLetter(key, caps);
         screen.push_back(c); return;
     }
-    if (key == KEY_DELETE) { if (enCount == 0) { prevN = 0; enAfterDouble = false; } if (enCount > 0) enCount--; else enValid = false; if (!screen.empty()) screen.pop_back(); return; }
-    if (lc >= '0' && lc <= '9') { enValid = false; enAfterDouble = false; screen.push_back(c); return; }
+    if (key == KEY_DELETE) { enBuf.onBackspace(); if (!screen.empty()) screen.pop_back(); return; }
+    if (lc >= '0' && lc <= '9') { enBuf.onDigit(); screen.push_back(c); return; }
     bool wordEnd = key == KEY_SPACE || key == KEY_COMMA || key == KEY_DOT || key == KEY_RETURN || key == KEY_SEMICOLON ||
                    (caps && (key == KEY_SLASH || key == KEY_1 || key == KEY_QUOTE || key == KEY_0));
     bool fixAt = wordEnd && key != KEY_RETURN;   // Enter sends what's on screen (D62)
-    int count = enCount; bool valid = enValid; enCount = 0;
-    enValid = key == KEY_SPACE || key == KEY_RETURN || (key == KEY_9 && caps) || key == KEY_LEFT_BRACKET || key == KEY_QUOTE;
-    bool afterDouble = enAfterDouble; enAfterDouble = false;
-    if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(enKeys, count)) {
-        prevN = 0; applyOutput(key, caps); return;
+    int count = enBuf.count; bool valid = enBuf.isValidWord();
+    bool afterDouble = enBuf.afterDouble;
+    bool restoredUnchanged = enBuf.restoredUnchanged;
+    if (afterDouble && fixAt && vAutoSwitchFixDoubledKey(enBuf.keys, count)) {
+        int corrected = H->newCharCount;
+        enBuf.commitDelimiter(key, shifted, corrected);
+        applyOutput(key, caps); return;
     }
-    const Uint32* prev[2] = {prevKeys[0], prevKeys[1]};
-    vAutoSwitchPrevRestored = prevRestored && prevN >= 1;
-    bool converted = fixAt && valid && count >= 2 && vAutoSwitchCheckEnglishWord(enKeys, count, prev, prevCounts, prevN);
-    if (!converted && key == KEY_SPACE && valid && count >= 1) {
-        prevRestored = false;
-        memcpy(prevKeys[1], prevKeys[0], sizeof(prevKeys[0])); prevCounts[1] = prevCounts[0];
-        memcpy(prevKeys[0], enKeys, count * sizeof(Uint32)); prevCounts[0] = count; if (prevN < 2) prevN++;
-    } else prevN = 0;
+    const Uint32* prev[2] = {enBuf.prevKeys[0], enBuf.prevKeys[1]};
+    vAutoSwitchPrevRestored = enBuf.prevRestored && enBuf.prevN >= 1;
+    bool converted = fixAt && valid && count >= 2 && !restoredUnchanged &&
+                     vAutoSwitchCheckEnglishWord(enBuf.keys, count, prev, enBuf.prevCounts, enBuf.prevN);
     if (converted) {
+        enBuf.reset(true);
         applyOutput(key, caps); vLanguage = 1; startNewSession(); vAutoSwitchForget(); switches++; return;
     }
+    enBuf.commitDelimiter(key, shifted);
     screen.push_back(c == '\n' ? u'\n' : (char16_t)c);
 }
 
@@ -142,7 +139,7 @@ int main(int argc, char** argv) {
         while (fgets(buf, sizeof buf, stdin)) {
             char* tab = strchr(buf, '\t'); if (!tab) continue;
             buf[strcspn(buf, "\n")] = 0;
-            screen.clear(); switches = 0; enCount = 0; enValid = true; prevN = 0; enAfterDouble = false; enNavOff = 0; startNewSession(); vAutoSwitchForget();
+            screen.clear(); switches = 0; enBuf.reset(true); startNewSession(); vAutoSwitchForget();
             vLanguage = atoi(buf);
             for (char* p = tab + 1; *p; p++) press(*p == '|' ? '\n' : *p);
             printf("%s\t%d\t%d\n", utf8(screen).c_str(), switches, vLanguage);
